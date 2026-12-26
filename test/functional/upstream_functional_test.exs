@@ -98,18 +98,27 @@ defmodule OcppProxy.UpstreamFunctionalTest do
       end
     end
 
-    test "sent by the CSMS together with the handshake are not lost" do
-      greeting = Enum.map(1..20, &"hello #{&1}")
-      upstream = connect(FakeCsms.start(greeting: greeting).url)
+    test "sent by the CSMS in the same packet as the handshake are not lost" do
+      {:ok, listener} = :gen_tcp.listen(0, [:binary, ip: {127, 0, 0, 1}, active: false])
+      {:ok, port} = :inet.port(listener)
+      upstream = connect("ws://localhost:#{port}")
+
+      {:ok, socket} = :gen_tcp.accept(listener)
+      {:ok, request} = :gen_tcp.recv(socket, 0)
+      [_line, key] = Regex.run(~r/sec-websocket-key: (\S+)/i, request)
+      accept = Base.encode64(:crypto.hash(:sha, key <> "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+
+      :ok =
+        :gen_tcp.send(socket, [
+          "HTTP/1.1 101 Switching Protocols\r\nupgrade: websocket\r\nconnection: upgrade\r\n",
+          "sec-websocket-protocol: ocpp1.6\r\nsec-websocket-accept: #{accept}\r\n\r\n",
+          <<0x81, 5, "first">>,
+          <<0x81, 6, "second">>
+        ])
+
       assert_receive {:upstream, ^upstream, {:open, "ocpp1.6"}}, 2000
-
-      received =
-        for _text <- greeting do
-          assert_receive {:upstream, ^upstream, {:text, text}}, 2000
-          text
-        end
-
-      assert received == greeting
+      assert_receive {:upstream, ^upstream, {:text, "first"}}, 2000
+      assert_receive {:upstream, ^upstream, {:text, "second"}}, 2000
     end
   end
 

@@ -197,16 +197,16 @@ defmodule OcppProxy.Upstream do
     {:noreply, %{state | status: status}}
   end
 
+  # The first messages of the CSMS can arrive in the same packet as the
+  # headers. They come before the end of the response, so do not wait for it.
   defp handle_response({:headers, ref, headers}, %{ref: ref, phase: :handshake} = state) do
     if state.status == 101 do
-      {:noreply, %{state | headers: headers}}
+      open(%{state | headers: headers})
     else
       tell({:refused, state.status}, state)
       {:stop, :normal, state}
     end
   end
-
-  defp handle_response({:done, ref}, %{ref: ref, phase: :handshake} = state), do: open(state)
 
   defp handle_response({:data, ref, data}, %{ref: ref, websocket: websocket} = state)
        when websocket != nil do
