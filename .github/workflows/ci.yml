@@ -1,0 +1,92 @@
+name: CI
+
+# A push to a pull request branch runs once, as a pull_request event. main
+# runs on push, so every merged commit gets a result.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+# A new push to a pull request cancels the run that is still in progress for
+# the older commit. Runs on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions: {}
+
+jobs:
+  check:
+    name: Lint and test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      MIX_ENV: test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Erlang and Elixir
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with:
+          version-file: .tool-versions
+          version-type: strict
+
+      # The PLT of Dialyzer takes minutes to build and changes only with the
+      # versions and the dependencies.
+      - name: Restore dependencies and the Dialyzer PLT
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-${{ hashFiles('.tool-versions', 'mix.lock') }}
+
+      - name: Get dependencies
+        run: mix deps.get --check-locked
+
+      - name: Check the formatting
+        run: mix format --check-formatted
+
+      - name: Compile
+        run: mix compile --warnings-as-errors
+
+      - name: Lint
+        run: mix credo --strict
+
+      - name: Check the types
+        run: mix dialyzer --format github
+
+      # Integration tests start PostgreSQL 19 in Docker, which the runner has.
+      - name: Test every level, with the coverage floor
+        run: mix test --cover --warnings-as-errors
+
+  docs:
+    name: Docs
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Lint Markdown
+        run: make lint-md
+
+  required:
+    name: Required checks
+    if: always()
+    runs-on: ubuntu-24.04
+    permissions: {}
+    needs:
+      - check
+      - docs
+    steps:
+      - name: Verify all checks passed
+        run: |
+          results='${{ toJSON(needs.*.result) }}'
+          echo "${results}" | jq -e 'all(. == "success" or . == "skipped")' > /dev/null

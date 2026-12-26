@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to this project are listed in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+with the section names of Conventional Changelog. The project follows
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Features
+
+- Read and check the settings from environment variables. The program prints
+  every problem and exits with code 2.
+
+### Documentation
+
+- Add the design and the plan of the first release.
+
+### Build System
+
+- Add CI: formatting, compiler warnings, Credo, Dialyzer, tests with a
+  coverage floor of 70%, and markdownlint.
