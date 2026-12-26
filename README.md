@@ -14,6 +14,19 @@ station work with several CSMSs and other platforms at the same time.
 The proxy is optional and works in front of any CSMS that speaks OCPP-J 1.6,
 2.0.1 or 2.1.
 
+## Functionalities
+
+- [ ] Simple bridge between a central station and the CSMS
+- [ ] Enable communication from ONE-CSMS <=> ONE-CS connection, to
+  N-CSMS <=> 1-CS
+- [ ] Aggregate information in both directions
+- [ ] JSON version conversion
+- [ ] WS version conversion
+- [ ] JSON to WS conversion
+- [ ] JSON versions to WS conversion
+
+The design covers the first three. The conversions have no design yet.
+
 ## Settings
 
 The proxy reads environment variables. It checks all of them at start. With a
