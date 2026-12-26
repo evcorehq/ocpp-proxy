@@ -53,6 +53,13 @@ make setup
 make check
 ```
 
+## Dependencies
+
+| Package | Why |
+| --- | --- |
+| [bandit](https://hex.pm/packages/bandit), [plug](https://hex.pm/packages/plug), [websock_adapter](https://hex.pm/packages/websock_adapter) | The WebSocket and HTTP server |
+| [mint_web_socket](https://hex.pm/packages/mint_web_socket) | The WebSocket client towards a CSMS |
+
 ## Documentation
 
 - [docs/design.md](docs/design.md): what the proxy does and why.
