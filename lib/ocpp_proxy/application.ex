@@ -3,7 +3,9 @@ defmodule OcppProxy.Application do
 
   use Application
 
-  alias OcppProxy.Settings
+  require Logger
+
+  alias OcppProxy.{Listener, Sessions, Settings}
 
   # The exit code for a wrong command line or a wrong setting.
   @exit_usage 2
@@ -17,10 +19,30 @@ defmodule OcppProxy.Application do
         []
       end
 
-    Supervisor.start_link(children, strategy: :one_for_one, name: OcppProxy.Supervisor)
+    Supervisor.start_link(children, strategy: :rest_for_one, name: OcppProxy.Supervisor)
   end
 
-  defp children(%Settings{}), do: []
+  # The listener comes last, so a station connects only when all the rest runs.
+  defp children(%Settings{} = settings) do
+    Logger.info("stations connect to #{format(settings.listen_address)}")
+
+    [
+      Sessions,
+      {Listener,
+       address: settings.listen_address,
+       tls: tls(settings),
+       main: %{url: settings.main_url, ca_file: settings.main_ca_file}}
+    ]
+  end
+
+  defp tls(%Settings{tls_cert_file: nil}), do: nil
+
+  defp tls(%Settings{tls_cert_file: cert_file, tls_key_file: key_file}) do
+    %{cert_file: cert_file, key_file: key_file}
+  end
+
+  defp format({:any, port}), do: ":#{port}"
+  defp format({ip, port}), do: "#{:inet.ntoa(ip)}:#{port}"
 
   defp settings! do
     case Settings.load(System.get_env()) do

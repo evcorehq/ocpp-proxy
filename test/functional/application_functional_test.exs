@@ -9,7 +9,9 @@ defmodule OcppProxy.ApplicationFunctionalTest do
     code = """
     Application.put_env(:ocpp_proxy, :start_services, true)
     {:ok, _} = Application.ensure_all_started(:ocpp_proxy)
-    IO.puts("started")
+    port = String.to_integer(System.fetch_env!("PORT"))
+    {:ok, _socket} = :gen_tcp.connect(~c"localhost", port, [])
+    IO.puts("listening")
     """
 
     System.cmd("elixir", paths ++ ["-e", code], env: env, stderr_to_stdout: true)
@@ -22,16 +24,22 @@ defmodule OcppProxy.ApplicationFunctionalTest do
     assert output =~ "ocpp-proxy cannot start:\n"
     assert output =~ "- OCPP_PROXY_MAIN_URL is required\n"
     assert output =~ "- OCPP_PROXY_DATABASE_URL is required\n"
-    refute output =~ "started"
+    refute output =~ "listening"
   end
 
-  test "starts with good settings" do
+  test "listens for stations with good settings" do
+    {:ok, socket} = :gen_tcp.listen(0, [])
+    {:ok, port} = :inet.port(socket)
+    :gen_tcp.close(socket)
+
     {output, status} =
       run([
         {"OCPP_PROXY_MAIN_URL", "ws://localhost:9999/ocpp"},
-        {"OCPP_PROXY_DATABASE_URL", "postgres://u:p@localhost/proxy"}
+        {"OCPP_PROXY_DATABASE_URL", "postgres://u:p@localhost/proxy"},
+        {"OCPP_PROXY_LISTEN_ADDRESS", "127.0.0.1:#{port}"},
+        {"PORT", to_string(port)}
       ])
 
-    assert {output =~ "started", status} == {true, 0}
+    assert {output =~ "listening", status} == {true, 0}
   end
 end
