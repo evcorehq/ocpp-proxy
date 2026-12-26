@@ -39,7 +39,14 @@ defmodule OcppProxy.Test.FakeCsms do
     transport =
       if tls, do: [scheme: :https, certfile: tls.cert, keyfile: tls.key], else: [scheme: :http]
 
-    options = [plug: {__MODULE__.Endpoint, config}, port: port, ip: :loopback, startup_log: false]
+    options = [
+      plug: {__MODULE__.Endpoint, config},
+      port: port,
+      ip: :loopback,
+      startup_log: false,
+      websocket_options: [max_inflate_ratio: 1_100]
+    ]
+
     spec = Supervisor.child_spec({Bandit, transport ++ options}, id: id)
     server = ExUnit.Callbacks.start_supervised!(spec)
     {:ok, {_ip, port}} = ThousandIsland.listener_info(server)
@@ -118,6 +125,7 @@ defmodule OcppProxy.Test.FakeCsms do
         end
 
       request = %{path: conn.request_path, headers: conn.req_headers}
+
       opts = [compress: Map.get(config, :compress, false), timeout: :infinity]
       WebSockAdapter.upgrade(conn, FakeCsms, Map.put(config, :request, request), opts)
     end

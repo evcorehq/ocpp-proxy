@@ -6,8 +6,8 @@
 `ocpp-proxy` stands between charging stations and their CSMS. It lets one
 station work with several CSMSs and other platforms at the same time.
 
-> **Status:** in development. This version reads its settings and does not
-> relay messages yet. [docs/design.md](docs/design.md) says what the proxy
+> **Status:** in development. This version relays the messages between the
+> stations and one CSMS. [docs/design.md](docs/design.md) says what the proxy
 > will do, and [docs/plans/release-1.md](docs/plans/release-1.md) says what
 > comes first.
 
@@ -16,7 +16,7 @@ The proxy is optional and works in front of any CSMS that speaks OCPP-J 1.6,
 
 ## Functionalities
 
-- [ ] Simple bridge between a central station and the CSMS
+- [x] Simple bridge between a central station and the CSMS
 - [ ] Enable communication from ONE-CSMS <=> ONE-CS connection, to
   N-CSMS <=> 1-CS
 - [ ] Aggregate information in both directions
@@ -26,6 +26,19 @@ The proxy is optional and works in front of any CSMS that speaks OCPP-J 1.6,
 - [ ] JSON versions to WS conversion
 
 The design covers the first three. The conversions have no design yet.
+
+## How it behaves
+
+- The station connects to `ws://PROXY:9000/<identity>`, with any path before
+  the identity. The proxy connects to the CSMS with the same identity, login
+  and subprotocols, and accepts the station only after the CSMS did.
+- When the CSMS refuses the station, the station gets the same HTTP status.
+  When the CSMS cannot be reached, the station gets 503.
+- Messages pass byte for byte. A message above 1 MiB closes the connection
+  with 1009, and a binary message with 1003.
+- When one side closes, the proxy closes the other side with the same code.
+- A newer connection of a station replaces the older one, but only after the
+  CSMS accepts it.
 
 ## Settings
 

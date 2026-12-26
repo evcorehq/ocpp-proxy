@@ -16,6 +16,11 @@ with the section names of Conventional Changelog. The project follows
   types of OCPP-J 1.6, 2.0.1 and 2.1.
 - Connect to a CSMS for one station, with TLS 1.2 or later, compression and
   WebSocket pings.
+- Relay the messages between a station and the main CSMS, byte for byte. The
+  CSMS accepts or refuses the station, and the proxy mirrors its answer and
+  its close codes. A newer connection of a station replaces the older one.
+- Serve `ws://` or `wss://` to the stations, with TLS 1.2 or later and the
+  cipher suites of OCPP 2.0.1 A00.FR.318.
 
 ### Documentation
 

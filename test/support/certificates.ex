@@ -9,6 +9,7 @@ defmodule OcppProxy.Test.Certificates do
     Record.extract(:Extension, from_lib: "public_key/include/public_key.hrl")
   )
 
+  @key_usage {2, 5, 29, 15}
   @subject_alt_name {2, 5, 29, 17}
 
   @type files :: %{cert: Path.t(), key: Path.t(), ca: Path.t()}
@@ -22,7 +23,18 @@ defmodule OcppProxy.Test.Certificates do
     host = Keyword.get(opts, :host, "localhost")
     key = key(Keyword.get(opts, :key, :ecdsa))
     names = extension(extnID: @subject_alt_name, extnValue: [dNSName: to_charlist(host)])
-    peer = [key: key, digest: :sha256, extensions: [names]] ++ Keyword.take(opts, [:validity])
+
+    # An RSA key exchange needs the usage keyEncipherment.
+    usage =
+      extension(
+        extnID: @key_usage,
+        extnValue: [:digitalSignature, :keyEncipherment],
+        critical: true
+      )
+
+    peer =
+      [key: key, digest: :sha256, extensions: [names, usage]] ++ Keyword.take(opts, [:validity])
+
     chain = %{root: [key: key, digest: :sha256], intermediates: [], peer: peer}
 
     %{server_config: server, client_config: client} =
