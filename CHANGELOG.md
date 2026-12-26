@@ -14,6 +14,8 @@ with the section names of Conventional Changelog. The project follows
   every problem and exits with code 2.
 - Read the envelope of an OCPP-J message, with `OCPPJ.Envelope`: the message
   types of OCPP-J 1.6, 2.0.1 and 2.1.
+- Connect to a CSMS for one station, with TLS 1.2 or later, compression and
+  WebSocket pings.
 
 ### Documentation
 

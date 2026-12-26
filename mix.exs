@@ -10,6 +10,8 @@ defmodule OcppProxy.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       deps: deps(),
       dialyzer: [
+        ignore_warnings: ".dialyzer_ignore.exs",
+        list_unused_filters: true,
         plt_local_path: "_build/plts",
         plt_core_path: "_build/plts",
         plt_add_apps: [:ex_unit, :mix],
@@ -34,6 +36,10 @@ defmodule OcppProxy.MixProject do
 
   defp deps do
     [
+      {:bandit, "~> 1.16"},
+      {:mint_web_socket, "~> 1.0"},
+      {:plug, "~> 1.21"},
+      {:websock_adapter, "~> 0.7"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:stream_data, "~> 1.4", only: :test}
