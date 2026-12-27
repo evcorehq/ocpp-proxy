@@ -1,0 +1,16 @@
+{
+  "systems": [
+    {
+      "name": "support",
+      "url": "ws://support-gateway:9000",
+      "commands": [
+        "RemoteStopTransaction",
+        "TriggerMessage",
+        "UnlockConnector",
+        "GetConfiguration",
+        "Reset"
+      ],
+      "takeover": true
+    }
+  ]
+}
