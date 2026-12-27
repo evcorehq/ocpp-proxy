@@ -15,7 +15,7 @@ RUN mix compile --warnings-as-errors && mix release --path /out
 
 FROM ubuntu:noble
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends ca-certificates libncurses6 libssl3t64 libstdc++6 \
+    && apt-get install --yes --no-install-recommends ca-certificates libncurses6 libsctp1 libssl3t64 libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 # No node name: the proxy runs alone and opens no port for other nodes.
 ENV LC_ALL=C.UTF-8 RELEASE_DISTRIBUTION=none

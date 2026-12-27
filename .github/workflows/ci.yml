@@ -80,6 +80,11 @@ jobs:
       - name: Lint the shell scripts
         run: make lint-sh
 
+      - name: Test the shell scripts
+        run: |
+          sudo npm install --global bats@1.13.0
+          make test-scripts
+
   example:
     name: Two CSMSs and one station
     runs-on: ubuntu-24.04

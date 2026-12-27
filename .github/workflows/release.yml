@@ -1,0 +1,120 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - v*
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify the tag
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Verify tag is annotated
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          if [ "$(git cat-file -t "$tag")" != "tag" ]; then
+            echo "Tag '$tag' is not an annotated tag object."
+            echo "Create signed, annotated tags via: git tag -s $tag -m \"...\""
+            exit 1
+          fi
+
+      # The maintainer's public keys are the GPG keys of the maintainer's
+      # GitHub account, the same keys GitHub uses to mark a tag Verified.
+      # The repository belongs to the evcorehq organization, which has no
+      # GPG keys, so the account is named here.
+      # git tag -v fails on an unsigned tag, a bad signature or a signature
+      # from any other key.
+      - name: Verify the tag signature
+        env:
+          OWNER: aasanchez
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          curl -fsSL "https://github.com/${OWNER}.gpg" -o "${RUNNER_TEMP}/maintainer.asc"
+          gpg --batch --import "${RUNNER_TEMP}/maintainer.asc"
+          if ! git tag -v "$tag"; then
+            echo "Tag '$tag' has no valid signature from a GPG key of ${OWNER}."
+            echo "Create signed tags via: git tag -s $tag -m \"...\""
+            exit 1
+          fi
+
+  # Each image is built on a machine of its own architecture: Erlang does not
+  # run well under emulation.
+  image:
+    name: Image for ${{ matrix.arch }}
+    needs: verify
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}-${ARCH}"
+          docker build --tag "${image}" \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
+            --label "org.opencontainers.image.licenses=MIT" .
+          # The program itself must refuse to start without settings.
+          status=0
+          docker run --rm "${image}" || status=$?
+          test "${status}" -eq 2
+          docker push "${image}"
+
+  release:
+    name: Publish the release
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Publish one image for both architectures
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY}:${GITHUB_REF_NAME#v}"
+          docker buildx imagetools create --tag "${image}" "${image}-amd64" "${image}-arm64"
+
+      - name: Create the GitHub release from CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash scripts/release-notes.sh "${GITHUB_REF_NAME}" > "${RUNNER_TEMP}/release-notes.md"
+          gh release create "${GITHUB_REF_NAME}" --title "${GITHUB_REF_NAME}" \
+            --notes-file "${RUNNER_TEMP}/release-notes.md" --verify-tag
