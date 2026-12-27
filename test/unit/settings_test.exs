@@ -36,7 +36,7 @@ defmodule OcppProxy.SettingsTest do
                 "OCPP_PROXY_MAIN_URL is required",
                 "OCPP_PROXY_DATABASE_URL is required",
                 "OCPP_PROXY_LISTEN_ADDRESS: use IP:PORT or :PORT, for example :9000",
-                "OCPP_PROXY_LOG_RETENTION_DAYS: use a whole number of days, 1 or more"
+                "OCPP_PROXY_LOG_RETENTION_DAYS: use a whole number from 1 to 100000"
               ]}
   end
 
@@ -152,5 +152,55 @@ defmodule OcppProxy.SettingsTest do
   test "hides the database URL when the settings are printed" do
     {:ok, settings} = Settings.load(@required)
     refute inspect(settings) =~ "secret"
+  end
+
+  test "turns the takeover settings into rules" do
+    assert {:ok, settings} = load(%{})
+
+    assert Settings.takeover_rules(settings) == %{
+             check_interval: 10_000,
+             answer_wait: 5_000,
+             failures: 3,
+             healthy_time: 300_000,
+             cards: :remembered,
+             card_hours: 24
+           }
+
+    assert {:ok, settings} =
+             load(%{
+               "OCPP_PROXY_CHECK_INTERVAL" => "2",
+               "OCPP_PROXY_CHECK_WAIT" => "1",
+               "OCPP_PROXY_CHECK_FAILURES" => "5",
+               "OCPP_PROXY_HEALTHY_TIME" => "20",
+               "OCPP_PROXY_OUTAGE_CARDS" => "refuse",
+               "OCPP_PROXY_CARD_HOURS" => "1"
+             })
+
+    assert %{check_interval: 2_000, answer_wait: 1_000, failures: 5} =
+             rules = Settings.takeover_rules(settings)
+
+    assert %{healthy_time: 20_000, cards: :refuse, card_hours: 1} = rules
+
+    assert {:ok, settings} = load(%{"OCPP_PROXY_TAKEOVER" => "off"})
+    assert Settings.takeover_rules(settings) == nil
+
+    assert {:error, errors} =
+             load(%{"OCPP_PROXY_TAKEOVER" => "no", "OCPP_PROXY_OUTAGE_CARDS" => "some"})
+
+    assert Enum.sort(errors) == [
+             "OCPP_PROXY_OUTAGE_CARDS: use remembered, accept or refuse",
+             "OCPP_PROXY_TAKEOVER: use on or off"
+           ]
+  end
+
+  @tag :tmp_dir
+  test "reads the file with the other systems", %{tmp_dir: dir} do
+    path = Path.join(dir, "systems.json")
+    File.write!(path, ~s({"systems":[{"name":"support","url":"ws://support"}]}))
+
+    assert {:ok, %{systems: [%{name: "support"}]}} = load(%{"OCPP_PROXY_SYSTEMS_FILE" => path})
+
+    assert {:error, ["OCPP_PROXY_SYSTEMS_FILE: cannot read /none" <> _rest]} =
+             load(%{"OCPP_PROXY_SYSTEMS_FILE" => "/none"})
   end
 end

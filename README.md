@@ -6,10 +6,10 @@
 `ocpp-proxy` stands between charging stations and their CSMS. It lets one
 station work with several CSMSs and other platforms at the same time.
 
-> **Status:** in development. This version relays the messages between the
-> stations and one CSMS. [docs/design.md](docs/design.md) says what the proxy
-> will do, and [docs/plans/release-1.md](docs/plans/release-1.md) says what
-> comes first.
+> **Status:** in development. [docs/design.md](docs/design.md) says what the
+> proxy does and why. It runs on one node and supports the security profiles 1
+> and 2. The HTTP API for other platforms and the change of control by hand are
+> not there yet.
 
 The proxy is optional and works in front of any CSMS that speaks OCPP-J 1.6,
 2.0.1 or 2.1.
@@ -17,9 +17,9 @@ The proxy is optional and works in front of any CSMS that speaks OCPP-J 1.6,
 ## Functionalities
 
 - [x] Simple bridge between a central station and the CSMS
-- [ ] Enable communication from ONE-CSMS <=> ONE-CS connection, to
+- [x] Enable communication from ONE-CSMS <=> ONE-CS connection, to
   N-CSMS <=> 1-CS
-- [ ] Aggregate information in both directions
+- [x] Aggregate information in both directions
 - [ ] JSON version conversion
 - [ ] WS version conversion
 - [ ] JSON to WS conversion
@@ -36,9 +36,75 @@ The design covers the first three. The conversions have no design yet.
   When the CSMS cannot be reached, the station gets 503.
 - Messages pass byte for byte. A message above 1 MiB closes the connection
   with 1009, and a binary message with 1003.
-- When one side closes, the proxy closes the other side with the same code.
+- When the station closes, the proxy closes the connections to every system.
+- When the main CSMS is lost, the proxy keeps the station and takes over, see
+  [below](#when-the-main-csms-is-down). With `OCPP_PROXY_TAKEOVER=off` it
+  closes the station with the same code.
 - A newer connection of a station replaces the older one, but only after the
   CSMS accepts it.
+
+## Several systems
+
+`OCPP_PROXY_SYSTEMS_FILE` names a JSON file with the other systems. Each one
+speaks OCPP-J, as a CSMS does:
+
+```json
+{
+  "systems": [
+    {
+      "name": "support",
+      "url": "wss://support.example.com/ocpp",
+      "commands": ["RemoteStopTransaction", "UnlockConnector", "Reset"],
+      "takeover": true
+    }
+  ]
+}
+```
+
+| Field | Default | Purpose |
+| --- | --- | --- |
+| `name` | Required | The name in the log and the metrics: a-z, 0-9 and `-` |
+| `url` | Required | The OCPP-J endpoint, as for the main CSMS |
+| `commands` | `[]` | The OCPP requests that the system may send to a station, or `"all"`. An empty list means that it only watches |
+| `takeover` | `false` | Whether the system answers the station while the main CSMS is down. The first healthy one in the file takes over |
+| `password` | None | The Basic Auth password towards this system. The proxy never gives it the password of the station |
+| `caFile` | The CAs of the system | The CAs that sign the certificate of this system (PEM) |
+
+- Every system gets a copy of each request of the station. Only the system in
+  control gets the card checks and the certificate requests. The station gets
+  only the answer of the system in control.
+- A request that is not on the list gets a `SecurityError`.
+- The station works on one command at a time. Those of the main CSMS go first.
+  A command that waits longer than 30 seconds is dropped.
+- In OCPP 1.6 each CSMS gives a transaction its own id. The station gets the id
+  of the main CSMS, and the proxy puts the right id in each message.
+
+## When the main CSMS is down
+
+The proxy checks each connection every 10 seconds. The main CSMS counts as down
+after 3 checks in a row without a connection or without an answer in 5 seconds.
+
+1. The first healthy system with `"takeover": true` answers the station. Without
+   one, the proxy answers by itself.
+2. The proxy stores the transaction messages and the security events for the
+   main CSMS in PostgreSQL, before the station gets its answer.
+3. When the main CSMS is back, it gets the stored messages in their order.
+4. When it took all of them and stayed healthy for 5 minutes, it is in control
+   again.
+
+| During the outage, without a standby | Works? |
+| --- | --- |
+| Commands of the other systems, ending a charge | Yes |
+| New charge with a card that the main CSMS accepted in the last 24 hours | Yes |
+| New charge with an unknown card | No. `OCPP_PROXY_OUTAGE_CARDS` changes this |
+| A station that connects, and that the main CSMS accepted before with the same login | Yes |
+| Any other station | No, it gets 503 or 401 |
+
+- When the main CSMS refuses a stored message three times, the proxy keeps it
+  and lists it under `/not-reconciled`.
+- The stored messages of a station go out while that station is connected.
+- When PostgreSQL is down too, the proxy closes the station, so that the station
+  keeps its messages itself.
 
 ## Settings
 
@@ -50,17 +116,26 @@ wrong value it prints every problem and exits with code 2.
 | `OCPP_PROXY_MAIN_URL` | Required | The OCPP-J endpoint of the main CSMS, `ws://` or `wss://`. The proxy adds the identity of the station to its path |
 | `OCPP_PROXY_DATABASE_URL` | Required | The PostgreSQL database, `postgres://USER:PASSWORD@HOST:PORT/DATABASE`. Add `?sslmode=verify-full` for TLS |
 | `OCPP_PROXY_LISTEN_ADDRESS` | `:9000` | Where the stations connect, `IP:PORT` or `:PORT` |
-| `OCPP_PROXY_ADMIN_ADDRESS` | `127.0.0.1:9090` | Where health and metrics are served |
+| `OCPP_PROXY_ADMIN_ADDRESS` | `127.0.0.1:9090` | Where health, metrics and the state are served. It has no login, so keep it private |
 | `OCPP_PROXY_TLS_CERT_FILE`, `OCPP_PROXY_TLS_KEY_FILE` | None | The certificate and key for the stations (PEM). Set both, or neither |
 | `OCPP_PROXY_MAIN_CA_FILE` | The CAs of the system | The CAs that sign the certificate of the main CSMS (PEM) |
+| `OCPP_PROXY_SYSTEMS_FILE` | None | The JSON file with the [other systems](#several-systems) |
+| `OCPP_PROXY_TAKEOVER` | `on` | `off` closes the station when the main CSMS is lost |
+| `OCPP_PROXY_CHECK_INTERVAL` | `10` | Seconds between two health checks |
+| `OCPP_PROXY_CHECK_WAIT` | `5` | Seconds that a system has for an answer |
+| `OCPP_PROXY_CHECK_FAILURES` | `3` | Failed checks in a row before a system counts as down |
+| `OCPP_PROXY_HEALTHY_TIME` | `300` | Seconds that the main CSMS must be healthy before it gets control back |
+| `OCPP_PROXY_OUTAGE_CARDS` | `remembered` | Which cards the proxy accepts by itself: `remembered`, `accept` for every card, or `refuse` for none |
+| `OCPP_PROXY_CARD_HOURS` | `24` | Hours that the proxy remembers a card |
 | `OCPP_PROXY_LOG_RETENTION_DAYS` | `90` | How many days the message log keeps a message |
 | `OCPP_PROXY_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
 
 ## The message log
 
 The table `ocpp_proxy_messages` holds one row for each message: who sent it,
-who received it, when, and its text. The proxy creates the table when it
-starts.
+who received it, when, and its text. The names are `station`, `main`, the names
+of the other systems, and `proxy` for a message that the proxy answered or kept
+back. The proxy creates its tables when it starts.
 
 ```sql
 SELECT recorded_at, sender, receiver, frame
@@ -78,19 +153,23 @@ LIMIT 20;
 
 ## Health and metrics
 
-The admin address serves three pages:
+The admin address serves these pages:
 
 | Page | Answer |
 | --- | --- |
 | `/health` | 200 while the program runs |
 | `/ready` | 200 while the database answers too, 503 otherwise |
 | `/metrics` | Metrics in the Prometheus format |
+| `/stations` | The connected stations, their systems and who is in control (JSON) |
+| `/not-reconciled` | How many messages wait for the main CSMS, and the last 100 that it refused (JSON) |
 
 | Metric | Labels | Meaning |
 | --- | --- | --- |
 | `ocpp_proxy_stations` | | Stations connected now |
 | `ocpp_proxy_messages_total` | `sender`, `type`, `action` | Messages by sender |
 | `ocpp_proxy_csms_connections_total` | `csms`, `event` | Connections to a CSMS that opened, closed or failed |
+| `ocpp_proxy_answer_seconds` | `csms`, `action` | How long a CSMS takes to answer a station |
+| `ocpp_proxy_control_changes_total` | `to` | How often a system took control of a station |
 | `ocpp_proxy_log_waiting` | | Messages that wait for the database |
 | `ocpp_proxy_log_dropped` | | Messages that the log lost since the start |
 

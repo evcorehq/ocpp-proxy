@@ -53,6 +53,21 @@ defmodule OcppProxy.Metrics do
     :telemetry.execute([@prefix, :csms_connections], %{count: 1}, %{csms: csms, event: event})
   end
 
+  @doc "Measures how long a system took to answer a station, in milliseconds."
+  @spec answered(String.t(), String.t(), non_neg_integer()) :: :ok
+  def answered(csms, action, time) do
+    :telemetry.execute([@prefix, :answers], %{seconds: time / 1_000}, %{
+      csms: csms,
+      action: action_label(action)
+    })
+  end
+
+  @doc "Counts that a system, or the proxy itself, took control of a station."
+  @spec control(String.t()) :: :ok
+  def control(name) do
+    :telemetry.execute([@prefix, :control], %{count: 1}, %{to: name})
+  end
+
   defp metrics do
     [
       last_value("ocpp_proxy.stations",
@@ -79,6 +94,18 @@ defmodule OcppProxy.Metrics do
         event_name: [@prefix, :csms_connections],
         tags: [:csms, :event],
         description: "Connections to a CSMS that opened, closed or failed"
+      ),
+      distribution("ocpp_proxy.answer.seconds",
+        event_name: [@prefix, :answers],
+        measurement: :seconds,
+        tags: [:csms, :action],
+        reporter_options: [buckets: [0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30]],
+        description: "The time a CSMS takes to answer a station"
+      ),
+      counter("ocpp_proxy.control_changes.total",
+        event_name: [@prefix, :control],
+        tags: [:to],
+        description: "How often a system took control of a station"
       )
     ]
   end

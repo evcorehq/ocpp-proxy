@@ -5,7 +5,7 @@ defmodule OCPPJ.Envelope do
 
   It covers the message types of OCPP-J 1.6 and 2.0.1 (CALL, CALLRESULT and
   CALLERROR, section 4.2 of OCPP-J 1.6) and the two that OCPP-J 2.1 adds
-  (CALLRESULTERROR and SEND). It reads the envelope only: it does not check
+  (CALLRESULTERROR and SEND). It covers the envelope only: it does not check
   the action or the fields of the payload.
   """
 
@@ -37,6 +37,30 @@ defmodule OCPPJ.Envelope do
       {:error, _reason} -> {:error, :not_json}
     end
   end
+
+  # The type, then the id with its escaped characters.
+  @head ~r/\A(\s*\[\s*[0-9]\s*,\s*)"(?:[^"\\]|\\.)*"/s
+
+  @doc """
+  Puts another id in a message that `parse/1` accepted. The rest of the text
+  stays as it is.
+  """
+  @spec replace_id(binary(), String.t()) :: binary()
+  def replace_id(text, id) do
+    Regex.replace(@head, text, fn _all, start -> start <> JSON.encode!(id) end)
+  end
+
+  @doc "The text of a CALL."
+  @spec call(String.t(), String.t(), map()) :: binary()
+  def call(id, action, payload), do: JSON.encode!([2, id, action, payload])
+
+  @doc "The text of a CALLRESULT."
+  @spec result(String.t(), map()) :: binary()
+  def result(id, payload), do: JSON.encode!([3, id, payload])
+
+  @doc "The text of a CALLERROR."
+  @spec error(String.t(), String.t(), String.t()) :: binary()
+  def error(id, code, description), do: JSON.encode!([4, id, code, description, %{}])
 
   defp envelope([2, id, action, payload]), do: request(:call, id, action, payload)
   defp envelope([6, id, action, payload]), do: request(:send, id, action, payload)

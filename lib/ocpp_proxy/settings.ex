@@ -6,6 +6,8 @@ defmodule OcppProxy.Settings do
   so an operator can fix them in one go. No error text repeats a password.
   """
 
+  alias OcppProxy.System
+
   @type address :: {:inet.ip_address() | :any, :inet.port_number()}
 
   @type t :: %__MODULE__{
@@ -16,6 +18,14 @@ defmodule OcppProxy.Settings do
           tls_cert_file: Path.t() | nil,
           tls_key_file: Path.t() | nil,
           main_ca_file: Path.t() | nil,
+          systems: [System.t()],
+          takeover: boolean(),
+          check_interval: pos_integer(),
+          check_wait: pos_integer(),
+          check_failures: pos_integer(),
+          healthy_time: non_neg_integer(),
+          outage_cards: :remembered | :accept | :refuse,
+          card_hours: pos_integer(),
           log_retention_days: pos_integer(),
           log_level: :debug | :info | :warning | :error
         }
@@ -30,6 +40,14 @@ defmodule OcppProxy.Settings do
     :main_ca_file,
     listen_address: {:any, 9000},
     admin_address: {{127, 0, 0, 1}, 9090},
+    systems: [],
+    takeover: true,
+    check_interval: 10,
+    check_wait: 5,
+    check_failures: 3,
+    healthy_time: 300,
+    outage_cards: :remembered,
+    card_hours: 24,
     log_retention_days: 90,
     log_level: :info
   ]
@@ -42,10 +60,19 @@ defmodule OcppProxy.Settings do
     tls_cert_file: {"OCPP_PROXY_TLS_CERT_FILE", :optional, :file},
     tls_key_file: {"OCPP_PROXY_TLS_KEY_FILE", :optional, :file},
     main_ca_file: {"OCPP_PROXY_MAIN_CA_FILE", :optional, :file},
-    log_retention_days: {"OCPP_PROXY_LOG_RETENTION_DAYS", :optional, :days},
+    systems: {"OCPP_PROXY_SYSTEMS_FILE", :optional, :systems},
+    takeover: {"OCPP_PROXY_TAKEOVER", :optional, :switch},
+    check_interval: {"OCPP_PROXY_CHECK_INTERVAL", :optional, :positive},
+    check_wait: {"OCPP_PROXY_CHECK_WAIT", :optional, :positive},
+    check_failures: {"OCPP_PROXY_CHECK_FAILURES", :optional, :positive},
+    healthy_time: {"OCPP_PROXY_HEALTHY_TIME", :optional, :positive},
+    outage_cards: {"OCPP_PROXY_OUTAGE_CARDS", :optional, :cards},
+    card_hours: {"OCPP_PROXY_CARD_HOURS", :optional, :positive},
+    log_retention_days: {"OCPP_PROXY_LOG_RETENTION_DAYS", :optional, :positive},
     log_level: {"OCPP_PROXY_LOG_LEVEL", :optional, :log_level}
   ]
 
+  @cards %{"remembered" => :remembered, "accept" => :accept, "refuse" => :refuse}
   @log_levels %{"debug" => :debug, "info" => :info, "warning" => :warning, "error" => :error}
 
   @doc "Reads the settings from a map of environment variables."
@@ -57,6 +84,21 @@ defmodule OcppProxy.Settings do
       [] -> read(env, @variables, [])
       errors -> read(env, Keyword.drop(@variables, [:tls_cert_file, :tls_key_file]), errors)
     end
+  end
+
+  @doc "The rules of a takeover, with the times in milliseconds, or `nil` for none."
+  @spec takeover_rules(t()) :: OcppProxy.Session.takeover() | nil
+  def takeover_rules(%__MODULE__{takeover: false}), do: nil
+
+  def takeover_rules(%__MODULE__{} = settings) do
+    %{
+      check_interval: :timer.seconds(settings.check_interval),
+      answer_wait: :timer.seconds(settings.check_wait),
+      failures: settings.check_failures,
+      healthy_time: :timer.seconds(settings.healthy_time),
+      cards: settings.outage_cards,
+      card_hours: settings.card_hours
+    }
   end
 
   @doc "The options of the database connection."
@@ -97,18 +139,8 @@ defmodule OcppProxy.Settings do
     end
   end
 
-  # The proxy adds the station identity to the end of the path (OCPP-J 1.6
-  # section 3.1.1), so the URL holds no query and no fragment. The login comes
-  # from the station, so the URL holds no user either.
   defp parse(:csms_url, text) do
-    case URI.new(text) do
-      {:ok, %URI{scheme: scheme, host: host, userinfo: nil, query: nil, fragment: nil}}
-      when scheme in ["ws", "wss"] and host not in [nil, ""] ->
-        {:ok, text}
-
-      _other ->
-        {:error, "use a ws:// or wss:// URL without user, query or fragment"}
-    end
+    with :ok <- System.check_url(text), do: {:ok, text}
   end
 
   defp parse(:database_url, text) do
@@ -141,10 +173,23 @@ defmodule OcppProxy.Settings do
     end
   end
 
-  defp parse(:days, text) do
+  # The limit keeps every time inside the range of the timers.
+  defp parse(:positive, text) do
     case Integer.parse(text) do
-      {days, ""} when days >= 1 -> {:ok, days}
-      _other -> {:error, "use a whole number of days, 1 or more"}
+      {number, ""} when number in 1..100_000 -> {:ok, number}
+      _other -> {:error, "use a whole number from 1 to 100000"}
+    end
+  end
+
+  defp parse(:systems, path), do: System.load(path)
+  defp parse(:switch, "on"), do: {:ok, true}
+  defp parse(:switch, "off"), do: {:ok, false}
+  defp parse(:switch, _text), do: {:error, "use on or off"}
+
+  defp parse(:cards, text) do
+    case @cards do
+      %{^text => rule} -> {:ok, rule}
+      _other -> {:error, "use remembered, accept or refuse"}
     end
   end
 

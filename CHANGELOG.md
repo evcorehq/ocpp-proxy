@@ -23,6 +23,14 @@ with the section names of Conventional Changelog. The project follows
   cipher suites of OCPP 2.0.1 A00.FR.318.
 - Store every message in PostgreSQL, without passwords. A slow or missing
   database does not slow the relay.
+- Connect a station to several systems at the same time: every system gets a
+  copy, the main CSMS answers, and the others send the commands on their list.
+- Translate the transaction ids of OCPP 1.6 between the station and each system.
+- Take over when the main CSMS does not answer: a standby CSMS answers the
+  station, or the proxy itself. The main CSMS gets the transaction messages
+  later, in order, and then control returns to it.
+- Show the connected stations and the messages that the main CSMS refused on
+  the admin address.
 - Serve health, readiness and Prometheus metrics on the admin address.
 
 ### Documentation
