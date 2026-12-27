@@ -76,6 +76,26 @@ LIMIT 20;
   up to 50,000 messages wait in memory. The proxy drops the messages above
   that and counts them.
 
+## Health and metrics
+
+The admin address serves three pages:
+
+| Page | Answer |
+| --- | --- |
+| `/health` | 200 while the program runs |
+| `/ready` | 200 while the database answers too, 503 otherwise |
+| `/metrics` | Metrics in the Prometheus format |
+
+| Metric | Labels | Meaning |
+| --- | --- | --- |
+| `ocpp_proxy_stations` | | Stations connected now |
+| `ocpp_proxy_messages_total` | `sender`, `type`, `action` | Messages by sender |
+| `ocpp_proxy_csms_connections_total` | `csms`, `event` | Connections to a CSMS that opened, closed or failed |
+| `ocpp_proxy_log_waiting` | | Messages that wait for the database |
+| `ocpp_proxy_log_dropped` | | Messages that the log lost since the start |
+
+No metric names a station.
+
 ## Build
 
 You need Elixir 1.20 and Erlang/OTP 29. `.tool-versions` has the exact
@@ -92,6 +112,7 @@ make check
 | --- | --- |
 | [bandit](https://hex.pm/packages/bandit), [plug](https://hex.pm/packages/plug), [websock_adapter](https://hex.pm/packages/websock_adapter) | The WebSocket and HTTP server |
 | [mint_web_socket](https://hex.pm/packages/mint_web_socket) | The WebSocket client towards a CSMS |
+| [telemetry](https://hex.pm/packages/telemetry), [telemetry_metrics](https://hex.pm/packages/telemetry_metrics), [telemetry_metrics_prometheus_core](https://hex.pm/packages/telemetry_metrics_prometheus_core) | Metrics |
 | [ecto_sql](https://hex.pm/packages/ecto_sql), [postgrex](https://hex.pm/packages/postgrex) | PostgreSQL |
 
 ## Documentation

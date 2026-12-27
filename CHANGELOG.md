@@ -23,6 +23,7 @@ with the section names of Conventional Changelog. The project follows
   cipher suites of OCPP 2.0.1 A00.FR.318.
 - Store every message in PostgreSQL, without passwords. A slow or missing
   database does not slow the relay.
+- Serve health, readiness and Prometheus metrics on the admin address.
 
 ### Documentation
 

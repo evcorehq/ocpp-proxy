@@ -56,6 +56,11 @@ defmodule OcppProxy.RelayIntegrationTest do
            ]
   end
 
+  test "the proxy is ready", _context do
+    conn = OcppProxy.Admin.call(Plug.Test.conn(:get, "/ready"), [])
+    assert {conn.status, conn.resp_body} == {200, "ok\n"}
+  end
+
   test "messages still pass when the database is down", context do
     %{server: %{container: %{container_id: id}}} = context
     {_output, 0} = System.cmd("docker", ["pause", id])

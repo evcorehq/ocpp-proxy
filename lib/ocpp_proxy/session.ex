@@ -15,7 +15,8 @@ defmodule OcppProxy.Session do
 
   use GenServer, restart: :temporary
 
-  alias OcppProxy.{MessageLog, Sessions, Upstream}
+  alias OCPPJ.Envelope
+  alias OcppProxy.{MessageLog, Metrics, Sessions, Upstream}
 
   @type facts :: %{
           identity: String.t(),
@@ -109,6 +110,7 @@ defmodule OcppProxy.Session do
 
   @impl GenServer
   def handle_info({:upstream, upstream, event}, %{upstream: upstream} = state) do
+    if elem(event, 0) != :text, do: Metrics.csms_connection("main", elem(event, 0))
     handle_upstream(event, state)
   end
 
@@ -171,6 +173,7 @@ defmodule OcppProxy.Session do
   defp reply(%{answer: answer} = state), do: {:stop, :normal, answer, state}
 
   defp record(sender, receiver, text, state) do
+    Metrics.message(sender, Envelope.parse(text))
     sequence = state.sequence + 1
     {:open, subprotocol} = state.answer
 

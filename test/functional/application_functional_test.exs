@@ -37,6 +37,7 @@ defmodule OcppProxy.ApplicationFunctionalTest do
         {"OCPP_PROXY_MAIN_URL", "ws://localhost:9999/ocpp"},
         {"OCPP_PROXY_DATABASE_URL", "postgres://u:p@localhost/proxy"},
         {"OCPP_PROXY_LISTEN_ADDRESS", "127.0.0.1:#{port}"},
+        {"OCPP_PROXY_ADMIN_ADDRESS", "127.0.0.1:#{port + 1}"},
         {"PORT", to_string(port)}
       ])
 
