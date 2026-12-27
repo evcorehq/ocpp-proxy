@@ -21,6 +21,8 @@ with the section names of Conventional Changelog. The project follows
   its close codes. A newer connection of a station replaces the older one.
 - Serve `ws://` or `wss://` to the stations, with TLS 1.2 or later and the
   cipher suites of OCPP 2.0.1 A00.FR.318.
+- Store every message in PostgreSQL, without passwords. A slow or missing
+  database does not slow the relay.
 
 ### Documentation
 

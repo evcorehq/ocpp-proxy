@@ -5,7 +5,7 @@ defmodule OcppProxy.Application do
 
   require Logger
 
-  alias OcppProxy.{Listener, Sessions, Settings}
+  alias OcppProxy.{Listener, MessageLog, Repo, Sessions, Settings}
 
   # The exit code for a wrong command line or a wrong setting.
   @exit_usage 2
@@ -27,6 +27,8 @@ defmodule OcppProxy.Application do
     Logger.info("stations connect to #{format(settings.listen_address)}")
 
     [
+      {Repo, Settings.database_options(settings)},
+      {MessageLog, retention_days: settings.log_retention_days},
       Sessions,
       {Listener,
        address: settings.listen_address,

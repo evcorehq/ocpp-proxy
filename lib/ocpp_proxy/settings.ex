@@ -59,6 +59,15 @@ defmodule OcppProxy.Settings do
     end
   end
 
+  @doc "The options of the database connection."
+  @spec database_options(t()) :: keyword()
+  def database_options(%__MODULE__{database_url: url}) do
+    uri = URI.parse(url)
+    {mode, query} = (uri.query || "") |> URI.decode_query() |> Map.pop("sslmode")
+    query = if query == %{}, do: nil, else: URI.encode_query(query)
+    [url: URI.to_string(%{uri | query: query}), ssl: mode == "verify-full"]
+  end
+
   defp read(env, variables, errors) do
     {values, more_errors} =
       Enum.reduce(variables, {[], []}, fn {field, {name, presence, kind}}, {values, errors} ->
@@ -104,9 +113,11 @@ defmodule OcppProxy.Settings do
 
   defp parse(:database_url, text) do
     case URI.new(text) do
-      {:ok, %URI{scheme: scheme, host: host, path: "/" <> database}}
+      {:ok, %URI{scheme: scheme, host: host, path: "/" <> database, query: query}}
       when scheme in ["postgres", "postgresql"] and host not in [nil, ""] and database != "" ->
-        {:ok, text}
+        if URI.decode_query(query || "")["sslmode"] in [nil, "disable", "verify-full"],
+          do: {:ok, text},
+          else: {:error, "use sslmode=disable or sslmode=verify-full"}
 
       _other ->
         {:error, "use postgres://USER:PASSWORD@HOST:PORT/DATABASE"}

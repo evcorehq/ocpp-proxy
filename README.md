@@ -48,13 +48,33 @@ wrong value it prints every problem and exits with code 2.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OCPP_PROXY_MAIN_URL` | Required | The OCPP-J endpoint of the main CSMS, `ws://` or `wss://`. The proxy adds the identity of the station to its path |
-| `OCPP_PROXY_DATABASE_URL` | Required | The PostgreSQL database, `postgres://USER:PASSWORD@HOST:PORT/DATABASE` |
+| `OCPP_PROXY_DATABASE_URL` | Required | The PostgreSQL database, `postgres://USER:PASSWORD@HOST:PORT/DATABASE`. Add `?sslmode=verify-full` for TLS |
 | `OCPP_PROXY_LISTEN_ADDRESS` | `:9000` | Where the stations connect, `IP:PORT` or `:PORT` |
 | `OCPP_PROXY_ADMIN_ADDRESS` | `127.0.0.1:9090` | Where health and metrics are served |
 | `OCPP_PROXY_TLS_CERT_FILE`, `OCPP_PROXY_TLS_KEY_FILE` | None | The certificate and key for the stations (PEM). Set both, or neither |
 | `OCPP_PROXY_MAIN_CA_FILE` | The CAs of the system | The CAs that sign the certificate of the main CSMS (PEM) |
 | `OCPP_PROXY_LOG_RETENTION_DAYS` | `90` | How many days the message log keeps a message |
 | `OCPP_PROXY_LOG_LEVEL` | `info` | `debug`, `info`, `warning` or `error` |
+
+## The message log
+
+The table `ocpp_proxy_messages` holds one row for each message: who sent it,
+who received it, when, and its text. The proxy creates the table when it
+starts.
+
+```sql
+SELECT recorded_at, sender, receiver, frame
+FROM ocpp_proxy_messages
+WHERE station_identity = 'CP001'
+ORDER BY recorded_at DESC, sequence DESC
+LIMIT 20;
+```
+
+- Passwords appear as `***`. The messages can hold the card ids of drivers, so
+  set `OCPP_PROXY_LOG_RETENTION_DAYS` to the time that you need.
+- The log is a copy. When PostgreSQL is slow or down, the relay continues and
+  up to 50,000 messages wait in memory. The proxy drops the messages above
+  that and counts them.
 
 ## Build
 
@@ -72,6 +92,7 @@ make check
 | --- | --- |
 | [bandit](https://hex.pm/packages/bandit), [plug](https://hex.pm/packages/plug), [websock_adapter](https://hex.pm/packages/websock_adapter) | The WebSocket and HTTP server |
 | [mint_web_socket](https://hex.pm/packages/mint_web_socket) | The WebSocket client towards a CSMS |
+| [ecto_sql](https://hex.pm/packages/ecto_sql), [postgrex](https://hex.pm/packages/postgrex) | PostgreSQL |
 
 ## Documentation
 

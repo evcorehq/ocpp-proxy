@@ -15,7 +15,7 @@ defmodule OcppProxy.Session do
 
   use GenServer, restart: :temporary
 
-  alias OcppProxy.{Sessions, Upstream}
+  alias OcppProxy.{MessageLog, Sessions, Upstream}
 
   @type facts :: %{
           identity: String.t(),
@@ -73,7 +73,10 @@ defmodule OcppProxy.Session do
 
     {:ok,
      %{
+       id: Ecto.UUID.generate(),
        identity: URI.decode(facts.identity),
+       # The number of messages so far, which orders them in the log.
+       sequence: 0,
        station: facts.station,
        upstream: upstream,
        # The answer of the CSMS, and who waits for it.
@@ -101,7 +104,7 @@ defmodule OcppProxy.Session do
 
   def handle_cast({:from_station, text}, state) do
     Upstream.send_text(state.upstream, text)
-    {:noreply, state}
+    {:noreply, record("station", "main", text, state)}
   end
 
   @impl GenServer
@@ -134,7 +137,8 @@ defmodule OcppProxy.Session do
   end
 
   defp handle_upstream({:text, text}, state) do
-    {:noreply, to_station({:to_station, text}, state)}
+    state = to_station({:to_station, text}, state)
+    {:noreply, record("main", "station", text, state)}
   end
 
   defp handle_upstream({:closed, code, reason}, %{answer: {:open, _subprotocol}} = state) do
@@ -165,6 +169,24 @@ defmodule OcppProxy.Session do
   # A session that the CSMS did not accept has nothing more to do.
   defp reply(%{answer: {:open, _subprotocol} = answer} = state), do: {:reply, answer, state}
   defp reply(%{answer: answer} = state), do: {:stop, :normal, answer, state}
+
+  defp record(sender, receiver, text, state) do
+    sequence = state.sequence + 1
+    {:open, subprotocol} = state.answer
+
+    MessageLog.record(%{
+      session_id: state.id,
+      sequence: sequence,
+      station_identity: state.identity,
+      sender: sender,
+      receiver: receiver,
+      subprotocol: subprotocol,
+      frame: text,
+      recorded_at: DateTime.utc_now()
+    })
+
+    %{state | sequence: sequence}
+  end
 
   defp to_station(message, %{socket: nil} = state) do
     %{state | outbox: [message | state.outbox]}
