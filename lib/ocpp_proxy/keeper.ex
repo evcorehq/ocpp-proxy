@@ -86,14 +86,22 @@ defmodule OcppProxy.Keeper do
   defp attempt(fun) do
     fun.()
   rescue
-    _error in DBConnection.ConnectionError ->
-      :unavailable
-
-    error in Postgrex.Error ->
-      Logger.error("the store refused a change: #{Exception.message(error)}")
-      # The table can be missing until the first migration ran.
-      if match?(%{postgres: %{code: :undefined_table}}, error), do: :unavailable, else: :bad
+    _error in DBConnection.ConnectionError -> :unavailable
+    error in Postgrex.Error -> if bad_data?(error), do: refused(error), else: :unavailable
+    error -> refused(error)
   catch
     :exit, _reason -> :unavailable
+  end
+
+  # PostgreSQL error classes 22 (bad data) and 23 (broken constraint). Any other
+  # one can pass, such as a missing table before the first migration ran.
+  defp bad_data?(%{postgres: %{pg_code: <<class::binary-size(2), _rest::binary>>}}),
+    do: class in ["22", "23"]
+
+  defp bad_data?(_error), do: false
+
+  defp refused(error) do
+    Logger.error("the store refused a change: #{Exception.message(error)}")
+    :bad
   end
 end
