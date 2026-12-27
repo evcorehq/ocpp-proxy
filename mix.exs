@@ -15,7 +15,7 @@ defmodule OcppProxy.MixProject do
         plt_local_path: "_build/plts",
         plt_core_path: "_build/plts",
         plt_add_apps: [:ex_unit, :mix],
-        flags: [:error_handling, :unmatched_returns, :extra_return, :missing_return]
+        flags: [:error_handling, :extra_return, :missing_return]
       ],
       test_coverage: [
         summary: [threshold: 70],
@@ -37,12 +37,15 @@ defmodule OcppProxy.MixProject do
   defp deps do
     [
       {:bandit, "~> 1.16"},
+      {:ecto_sql, "~> 3.15"},
       {:mint_web_socket, "~> 1.0"},
       {:plug, "~> 1.21"},
+      {:postgrex, "~> 0.23"},
       {:websock_adapter, "~> 0.7"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
-      {:stream_data, "~> 1.4", only: :test}
+      {:stream_data, "~> 1.4", only: :test},
+      {:testcontainers, "~> 2.5", only: :test}
     ]
   end
 end

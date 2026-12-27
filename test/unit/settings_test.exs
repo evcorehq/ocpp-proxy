@@ -79,6 +79,25 @@ defmodule OcppProxy.SettingsTest do
       end
     end
 
+    # The names of the modes come from PostgreSQL. A mode that does not check
+    # the certificate is not allowed.
+    test "knows sslmode" do
+      url = "postgres://u:p@db/proxy"
+
+      for {mode, options} <- [
+            {"", [url: url, ssl: false]},
+            {"?sslmode=disable", [url: url, ssl: false]},
+            {"?sslmode=verify-full", [url: url, ssl: true]},
+            {"?sslmode=verify-full&pool_size=9", [url: url <> "?pool_size=9", ssl: true]}
+          ] do
+        assert {:ok, settings} = load(%{"OCPP_PROXY_DATABASE_URL" => url <> mode})
+        assert Settings.database_options(settings) == options
+      end
+
+      assert load(%{"OCPP_PROXY_DATABASE_URL" => url <> "?sslmode=require"}) ==
+               {:error, ["OCPP_PROXY_DATABASE_URL: use sslmode=disable or sslmode=verify-full"]}
+    end
+
     test "refuses other URLs without repeating the password" do
       for url <- ["mysql://u:secret@db/proxy", "postgres://u:secret@db", "secret"] do
         assert {:error, [error]} = load(%{"OCPP_PROXY_DATABASE_URL" => url})
