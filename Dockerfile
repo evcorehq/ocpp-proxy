@@ -5,6 +5,7 @@
 FROM hexpm/elixir:1.20.5-erlang-29.2.1-ubuntu-noble-20261214 AS build
 WORKDIR /src
 ENV MIX_ENV=prod LC_ALL=C.UTF-8
+RUN apt-get update && apt-get install --yes --no-install-recommends ca-certificates
 RUN mix local.hex --force && mix local.rebar --force
 COPY mix.exs mix.lock ./
 COPY config config
