@@ -14,6 +14,12 @@ station work with several CSMSs and other platforms at the same time.
 The proxy is optional and works in front of any CSMS that speaks OCPP-J 1.6,
 2.0.1 or 2.1.
 
+## Try it
+
+[examples/two-csms](examples/two-csms/README.md) starts a simulated station, the
+proxy and two complete CSMSs with Docker. You can stop the main CSMS during a
+charge and see what happens.
+
 ## Functionalities
 
 - [x] Simple bridge between a central station and the CSMS
@@ -174,6 +180,18 @@ The admin address serves these pages:
 | `ocpp_proxy_log_dropped` | | Messages that the log lost since the start |
 
 No metric names a station.
+
+## Container
+
+```sh
+docker build --tag ocpp-proxy .
+docker run --publish 9000:9000 --env OCPP_PROXY_MAIN_URL=wss://csms.example.com/ocpp ocpp-proxy
+```
+
+The program runs as the user 65532, writes no files and needs no volume. Mount
+the certificates and the systems file read-only, and give their paths in the
+settings. The admin address has no login: publish its port only on a private
+address.
 
 ## Build
 

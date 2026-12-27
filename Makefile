@@ -10,7 +10,7 @@ setup: ## Get the dependencies.
 check: lint test ## What CI checks.
 
 lint: export MIX_ENV = test
-lint: lint-md ## Formatting, compiler warnings, credo, dialyzer and Markdown.
+lint: lint-md lint-sh ## Formatting, compiler warnings, credo, dialyzer and Markdown.
 	mix format --check-formatted
 	mix compile --warnings-as-errors
 	mix credo --strict
@@ -18,6 +18,9 @@ lint: lint-md ## Formatting, compiler warnings, credo, dialyzer and Markdown.
 
 lint-md: ## Run markdownlint on every Markdown file.
 	@npx --yes markdownlint-cli@$(MARKDOWNLINT_VERSION) --config .markdownlint.json --ignore deps --ignore _build --ignore .superpowers '**/*.md'
+
+lint-sh: ## Run shellcheck on every shell script.
+	shellcheck $$(git ls-files '*.sh')
 
 test: ## Every test level, with the coverage floor. Needs Docker.
 	mix test --cover --warnings-as-errors
@@ -31,7 +34,10 @@ test-functional: ## Functional tests only.
 test-integration: ## Integration tests only. Needs Docker.
 	mix test test/integration
 
+e2e: ## Two CSMSs and one station in Docker (examples/two-csms).
+	examples/two-csms/check.sh
+
 format: ## Format the code.
 	mix format
 
-.PHONY: help setup check lint lint-md test test-unit test-functional test-integration format
+.PHONY: help setup check lint lint-md lint-sh test test-unit test-functional test-integration e2e format

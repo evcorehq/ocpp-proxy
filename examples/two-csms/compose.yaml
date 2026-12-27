@@ -1,0 +1,147 @@
+# One charging station with two CSMSs, through ocpp-proxy.
+#
+#   station --> proxy --+--> main:    gateway, core and reference-csms
+#                       \--> support: gateway, core and reference-csms
+#
+# The two CSMSs know nothing about each other. Passwords and tokens here are
+# for this test only.
+#
+# Ports, on this host only:
+#   9000        the proxy, for stations
+#   9090        the proxy, for the operator
+#   8080, 8081  main: the API of the engine, and of reference-csms
+#   8180, 8181  support: the same
+
+name: two-csms
+
+x-core: &core
+  image: ghcr.io/evcorehq/ocpp:0.2.0
+  depends_on:
+    database:
+      condition: service_healthy
+
+x-gateway: &gateway
+  image: ghcr.io/evcorehq/ocpp-gateway:0.2.0
+
+x-reference-csms: &reference-csms
+  image: reference-csms:two-csms
+  build:
+    context: "https://github.com/evcorehq/reference-csms.git#03f3780d6effe8a03b5cbf66bca796b9cc09cd16"
+  # It ends when its engine is not there yet.
+  restart: unless-stopped
+
+services:
+  database:
+    image: postgres:19
+    environment:
+      POSTGRES_PASSWORD: test
+    configs:
+      - source: databases
+        target: /docker-entrypoint-initdb.d/databases.sql
+    healthcheck:
+      # The first start listens on no address until the databases are there.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d proxy"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  main-core:
+    <<: *core
+    environment:
+      OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/main?sslmode=disable"
+      OCPP_API_LISTEN_ADDRESS: ":8080"
+      OCPP_API_TOKEN: "main-token-for-this-test-only-0001"
+      OCPP_DECIDER_ADDRESS: "main-csms:8082"
+    ports: ["127.0.0.1:8080:8080"]
+
+  main-gateway:
+    <<: *gateway
+    environment:
+      OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/main?sslmode=disable"
+      OCPP_GATEWAY_ID: "main-gateway"
+      OCPP_STATION_LISTEN_ADDRESS: ":9000"
+    depends_on:
+      main-core:
+        condition: service_healthy
+
+  main-csms:
+    <<: *reference-csms
+    environment:
+      OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/main?sslmode=disable"
+      OCPP_ENGINE_API_ADDRESS: "main-core:8080"
+      OCPP_ENGINE_API_TOKEN: "main-token-for-this-test-only-0001"
+    depends_on:
+      main-core:
+        condition: service_healthy
+    ports: ["127.0.0.1:8081:8081"]
+
+  support-core:
+    <<: *core
+    environment:
+      OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/support?sslmode=disable"
+      OCPP_API_LISTEN_ADDRESS: ":8080"
+      OCPP_API_TOKEN: "support-token-for-this-test-only-01"
+      OCPP_DECIDER_ADDRESS: "support-csms:8082"
+    ports: ["127.0.0.1:8180:8080"]
+
+  support-gateway:
+    <<: *gateway
+    environment:
+      OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/support?sslmode=disable"
+      OCPP_GATEWAY_ID: "support-gateway"
+      OCPP_STATION_LISTEN_ADDRESS: ":9000"
+    depends_on:
+      support-core:
+        condition: service_healthy
+
+  support-csms:
+    <<: *reference-csms
+    environment:
+      OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/support?sslmode=disable"
+      OCPP_ENGINE_API_ADDRESS: "support-core:8080"
+      OCPP_ENGINE_API_TOKEN: "support-token-for-this-test-only-01"
+    depends_on:
+      support-core:
+        condition: service_healthy
+    ports: ["127.0.0.1:8181:8081"]
+
+  proxy:
+    image: ocpp-proxy:two-csms
+    build:
+      context: ../..
+    environment:
+      OCPP_PROXY_MAIN_URL: "ws://main-gateway:9000"
+      OCPP_PROXY_SYSTEMS_FILE: "/systems.json"
+      OCPP_PROXY_DATABASE_URL: "postgres://postgres:test@database:5432/proxy"
+      OCPP_PROXY_ADMIN_ADDRESS: ":9090"
+      # Shorter times than in production, so a test does not take long.
+      OCPP_PROXY_CHECK_INTERVAL: "3"
+      OCPP_PROXY_CHECK_WAIT: "2"
+      OCPP_PROXY_HEALTHY_TIME: "15"
+    volumes:
+      - "./systems.json:/systems.json:ro"
+    depends_on:
+      main-gateway:
+        condition: service_started
+      support-gateway:
+        condition: service_started
+    ports:
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9090:9090"
+
+  # EVerest, the software of real charging stations, with a simulated car.
+  station:
+    image: ghcr.io/evcorehq/virtual-evse:main
+    volumes:
+      - "./station.json:/station.json:ro"
+    profiles: [station]
+    depends_on:
+      proxy:
+        condition: service_started
+
+configs:
+  databases:
+    content: |
+      CREATE DATABASE main;
+      CREATE DATABASE support;
+      CREATE DATABASE proxy;

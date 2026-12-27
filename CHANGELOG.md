@@ -37,6 +37,12 @@ with the section names of Conventional Changelog. The project follows
 
 - Add the design and the plan of the first release.
 
+- Add an example with two CSMSs and one station in Docker.
+
+### Tests
+
+- Charge with an EVerest station while the main CSMS is away, in CI.
+
 ### Build System
 
 - Add CI: formatting, compiler warnings, Credo, Dialyzer, tests with a
