@@ -7,7 +7,7 @@ defmodule OcppProxy.SystemsFunctionalTest do
   @moduletag capture_log: true
 
   # A station with a main CSMS and the system "support". No takeover, so no database.
-  defp start(system \\ [], opts \\ []) do
+  defp start(system, opts \\ []) do
     main = FakeCsms.start(tag: :main)
     support = FakeCsms.start([tag: :support] ++ opts)
     system = struct!(%System{name: "support", url: support.url}, system)

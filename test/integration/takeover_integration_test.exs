@@ -1,7 +1,7 @@
 defmodule OcppProxy.TakeoverIntegrationTest do
   use ExUnit.Case, async: false
 
-  alias OcppProxy.{Listener, MessageLog, Repo, Store, System}
+  alias OcppProxy.{Keeper, Listener, MessageLog, Repo, Store, System}
   alias OcppProxy.Test.{Database, FakeCsms, FakeStation}
 
   @moduletag capture_log: true
@@ -228,6 +228,17 @@ defmodule OcppProxy.TakeoverIntegrationTest do
 
     assert %{"waiting" => 0, "notReconciled" => [%{"station" => "CP1", "message" => ^text}]} =
              JSON.decode!(conn.resp_body)
+  end
+
+  test "a change that cannot be stored does not stop the ones after it" do
+    keeper = start_supervised!({Keeper, "CP1"})
+    bad = %{key: "no uuid", start_ids: [], station_id: 1, ids: %{}}
+    :ok = Keeper.save(keeper, {:transaction, bad})
+
+    :ok =
+      Keeper.save(keeper, {:transaction, %{bad | key: Ecto.UUID.generate(), ids: %{"main" => 1}}})
+
+    wait_until(fn -> match?(%{transactions: [%{ids: %{"main" => 1}}]}, Store.load("CP1")) end)
   end
 
   test "a login is stored as a salted hash" do

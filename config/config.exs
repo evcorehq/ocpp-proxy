@@ -10,3 +10,6 @@ config :ocpp_proxy, OcppProxy.Repo,
   log: false,
   migration_source: "ocpp_proxy_schema_migrations",
   pool_size: 5
+
+# Elixir has its own JSON module, so the release needs no library for it.
+config :postgrex, :json_library, JSON
