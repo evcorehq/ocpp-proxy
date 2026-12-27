@@ -11,8 +11,8 @@ The station is [virtual-evse](https://github.com/evcorehq/virtual-evse): EVerest
 the software of real stations, with a simulated car.
 
 You need Docker with Compose 2.24 or later, `curl` and `jq`. The terminal UI also
-needs Go 1.26 or later. The ports 8080, 8081, 8180, 8181, 9000 and 9090 must be
-free.
+needs Go 1.26 or later. The ports 18080, 18081, 18180, 18181, 19000 and 19090
+must be free.
 
 ## Try it
 
@@ -78,6 +78,6 @@ free.
 - **No CSMS at all:** stop the support CSMS too, with
   `docker compose stop support-gateway`. The proxy answers the station by itself
   and accepts the card that the main CSMS accepted before.
-- **Your own station:** connect it to `ws://localhost:9000/CP001`.
+- **Your own station:** connect it to `ws://localhost:19000/CP001`.
 
 `./check.sh` runs these steps as a test. CI runs it for every change.
