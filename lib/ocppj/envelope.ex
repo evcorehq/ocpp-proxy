@@ -69,6 +69,16 @@ defmodule OCPPJ.Envelope do
     {:ok, %__MODULE__{type: :call_result, id: id, payload: payload}}
   end
 
+  # Some languages write an empty object as an empty list.
+  defp envelope([3, id, empty]) when is_binary(id) and empty in [[], nil] do
+    envelope([3, id, %{}])
+  end
+
+  defp envelope([type, id, code, description, empty])
+       when type in [4, 5] and empty in [[], nil] do
+    envelope([type, id, code, description, %{}])
+  end
+
   defp envelope([4 | rest]), do: error(:call_error, rest)
   defp envelope([5 | rest]), do: error(:call_result_error, rest)
   defp envelope([]), do: {:error, :not_an_envelope}

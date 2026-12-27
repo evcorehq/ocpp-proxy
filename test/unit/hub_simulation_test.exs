@@ -13,7 +13,7 @@ defmodule OcppProxy.HubSimulationTest do
   alias OcppProxy.{Hub, System}
 
   property "the main CSMS gets every transaction, and the station gets every answer" do
-    check all(events <- list_of(event(), min_length: 20, max_length: 150), max_runs: 300) do
+    check all(events <- list_of(event(), min_length: 20, max_length: 150), max_runs: 2_000) do
       world = events |> Enum.reduce(world(), &step/2) |> finish()
 
       # What the station reported is what the main CSMS knows.

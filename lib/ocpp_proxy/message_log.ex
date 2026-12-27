@@ -4,11 +4,11 @@ defmodule OcppProxy.MessageLog do
 
   `record/1` returns at once and never fails, so a slow database does not slow
   the relay. One process writes the messages in batches. While the database is
-  down the messages wait, up to a limit. Above the limit the log drops them and
+  down the messages wait, up to a number and a size. Above the limit the log drops them and
   counts the loss.
 
-  Options: `:retention_days`, `:max_waiting` and `:card_hours`, the time that the
-  store remembers a card.
+  Options: `:retention_days`, `:max_waiting`, `:max_waiting_bytes` and
+  `:card_hours`, the time that the store remembers a card.
   """
 
   use GenServer
@@ -23,6 +23,7 @@ defmodule OcppProxy.MessageLog do
   @batch_size 500
   @batch_time 200
   @max_waiting 50_000
+  @max_waiting_bytes 256 * 1024 * 1024
   @retry_time 1_000
   @cleanup_time :timer.hours(1)
   @cleanup_batch 10_000
@@ -32,6 +33,7 @@ defmodule OcppProxy.MessageLog do
   # The places in the counters.
   @waiting 1
   @dropped 2
+  @bytes 3
 
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -43,14 +45,23 @@ defmodule OcppProxy.MessageLog do
       nil ->
         :ok
 
-      %{ref: ref, max_waiting: max_waiting} ->
-        if :atomics.add_get(ref, @waiting, 1) <= max_waiting do
+      %{ref: ref, max_waiting: max_waiting, max_bytes: max_bytes} ->
+        size = byte_size(entry.frame)
+        waiting = :atomics.add_get(ref, @waiting, 1)
+        bytes = :atomics.add_get(ref, @bytes, size)
+
+        if waiting <= max_waiting and bytes <= max_bytes do
           GenServer.cast(__MODULE__, {:record, entry})
         else
-          :atomics.sub(ref, @waiting, 1)
+          leave(ref, 1, size)
           :atomics.add(ref, @dropped, 1)
         end
     end
+  end
+
+  defp leave(ref, count, bytes) do
+    :atomics.sub(ref, @waiting, count)
+    :atomics.sub(ref, @bytes, bytes)
   end
 
   @doc "How many messages wait for the database, and how many were lost."
@@ -69,11 +80,12 @@ defmodule OcppProxy.MessageLog do
   @impl GenServer
   def init(opts) do
     Process.flag(:trap_exit, true)
-    counters = :atomics.new(2, signed: true)
+    counters = :atomics.new(3, signed: true)
 
     :persistent_term.put(@counters, %{
       ref: counters,
-      max_waiting: Keyword.get(opts, :max_waiting, @max_waiting)
+      max_waiting: Keyword.get(opts, :max_waiting, @max_waiting),
+      max_bytes: Keyword.get(opts, :max_waiting_bytes, @max_waiting_bytes)
     })
 
     state = %{
@@ -158,7 +170,12 @@ defmodule OcppProxy.MessageLog do
   defp write_chunks([entries | rest] = chunks, state) do
     case insert(entries) do
       :ok ->
-        :atomics.sub(state.counters, @waiting, length(entries))
+        leave(
+          state.counters,
+          length(entries),
+          entries |> Enum.map(&byte_size(&1.frame)) |> Enum.sum()
+        )
+
         write_chunks(rest, state)
 
       {:retry, error} ->

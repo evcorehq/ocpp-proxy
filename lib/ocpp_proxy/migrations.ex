@@ -70,6 +70,7 @@ defmodule OcppProxy.Migrations do
         add :start_ids, {:array, :text}, null: false
         add :station_id, :bigint
         add :system_ids, :map, null: false
+        add :start_payload, :map
         add :updated_at, :timestamptz, null: false
       end
 

@@ -24,6 +24,15 @@ defmodule OCPPJ.EnvelopeTest do
   end
 
   # OCPP-J 1.6 section 4.2.2.
+  test "takes an empty list or null as the empty payload of an answer" do
+    for empty <- ["[]", "null", "{}"] do
+      assert {:ok, %{type: :call_result, payload: payload}} = Envelope.parse(~s([3,"1",#{empty}]))
+      assert payload == %{}
+      error = ~s([4,"1","InternalError","",#{empty}])
+      assert {:ok, %{type: :call_error, payload: ^payload}} = Envelope.parse(error)
+    end
+  end
+
   test "reads a CALLRESULT" do
     text = ~s([3,"19223201",{"status":"Accepted","interval":300}])
 
@@ -70,7 +79,7 @@ defmodule OCPPJ.EnvelopeTest do
           {"[]", :not_an_envelope},
           {~s([2,"1","Heartbeat"]), :not_an_envelope},
           {~s([2,"1","Heartbeat",{},{}]), :not_an_envelope},
-          {~s([3,"1",[]]), :not_an_envelope},
+          {~s([3,"1",["a"]]), :not_an_envelope},
           {~s([2,"1",7,{}]), :not_an_envelope},
           {~s([4,"1","InternalError",{}]), :not_an_envelope},
           {~s([2,1,"Heartbeat",{}]), :not_an_envelope},

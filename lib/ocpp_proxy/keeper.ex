@@ -9,7 +9,7 @@ defmodule OcppProxy.Keeper do
 
   use GenServer
 
-  alias OcppProxy.Store
+  alias OcppProxy.{CrashReport, Store}
 
   require Logger
 
@@ -67,6 +67,10 @@ defmodule OcppProxy.Keeper do
 
   def handle_info({:EXIT, _session, reason}, state), do: {:stop, reason, state}
   def handle_info(_message, state), do: {:noreply, state}
+
+  # The login of the station must not get into a crash report.
+  @impl GenServer
+  def format_status(status), do: CrashReport.hide(status)
 
   @impl GenServer
   def terminate(_reason, state), do: write(state)

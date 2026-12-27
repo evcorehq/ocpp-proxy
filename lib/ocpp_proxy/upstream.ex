@@ -19,7 +19,7 @@ defmodule OcppProxy.Upstream do
 
   alias Mint.WebSocket
   alias Mint.WebSocket.PerMessageDeflate
-  alias OcppProxy.CloseCode
+  alias OcppProxy.{CloseCode, CrashReport}
 
   @connect_timeout 10_000
   @ping_interval 30_000
@@ -70,6 +70,10 @@ defmodule OcppProxy.Upstream do
 
     {:ok, state, {:continue, :connect}}
   end
+
+  # The login of the station must not get into a crash report.
+  @impl GenServer
+  def format_status(status), do: CrashReport.hide(status)
 
   @impl GenServer
   def handle_continue(:connect, %{opts: opts} = state) do
