@@ -5,7 +5,7 @@ defmodule OcppProxy.Application do
 
   require Logger
 
-  alias OcppProxy.{Listener, MessageLog, Repo, Sessions, Settings}
+  alias OcppProxy.{Admin, Listener, MessageLog, Metrics, Repo, Sessions, Settings}
 
   # The exit code for a wrong command line or a wrong setting.
   @exit_usage 2
@@ -22,14 +22,16 @@ defmodule OcppProxy.Application do
     Supervisor.start_link(children, strategy: :rest_for_one, name: OcppProxy.Supervisor)
   end
 
-  # The listener comes last, so a station connects only when all the rest runs.
+  # The listener for the stations comes last, so a station connects only when all the rest runs.
   defp children(%Settings{} = settings) do
     Logger.info("stations connect to #{format(settings.listen_address)}")
 
     [
+      Metrics,
       {Repo, Settings.database_options(settings)},
       {MessageLog, retention_days: settings.log_retention_days},
       Sessions,
+      {Admin, address: settings.admin_address},
       {Listener,
        address: settings.listen_address,
        tls: tls(settings),
