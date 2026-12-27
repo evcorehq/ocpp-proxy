@@ -6,10 +6,10 @@
 `ocpp-proxy` stands between charging stations and their CSMS. It lets one
 station work with several CSMSs and other platforms at the same time.
 
-> **Status:** in development. [docs/design.md](docs/design.md) says what the
-> proxy does and why. It runs on one node and supports the security profiles 1
-> and 2. The HTTP API for other platforms and the change of control by hand are
-> not there yet.
+> **Status:** first release, not used in production yet.
+> [docs/design.md](docs/design.md) says what the proxy does and why. It runs on
+> one node and supports the security profiles 1 and 2. The HTTP API for other
+> platforms and the change of control by hand are not there yet.
 
 The proxy is optional and works in front of any CSMS that speaks OCPP-J 1.6,
 2.0.1 or 2.1.
@@ -184,18 +184,41 @@ No metric names a station.
 ## Container
 
 ```sh
-docker build --tag ocpp-proxy .
 docker run --publish 9000:9000 --publish 127.0.0.1:9090:9090 \
   --env OCPP_PROXY_MAIN_URL=wss://csms.example.com/ocpp \
   --env OCPP_PROXY_DATABASE_URL=postgres://proxy:secret@db.example.com/proxy \
   --env OCPP_PROXY_ADMIN_ADDRESS=:9090 \
-  ocpp-proxy
+  ghcr.io/evcorehq/ocpp-proxy:0.1.0
 ```
 
 The program runs as the user 65532, writes no files and needs no volume. Mount
 the certificates and the systems file read-only, and give their paths in the
 settings. The admin address has no login: publish its port only on a private
 address.
+
+## Load
+
+Measured on one machine with 4 cores and 16 GB, which also ran the stations, the
+CSMS and PostgreSQL. Each station sent a `MeterValues` every 10 seconds, and the
+message log was on.
+
+| Stations | Answer, median | Answer, 99% | Memory of the proxy |
+| --- | --- | --- | --- |
+| 1,000 | 0.7 ms | 1.9 ms | 259 MB |
+| 5,000 | 0.6 ms | 4.5 ms | 510 MB |
+| 9,500 | 0.7 ms | 3.3 ms | 696 MB |
+| 9,500, without the proxy | 0.3 ms | 0.6 ms | |
+
+The proxy opens one connection to the station and one to each system. Allow it
+that many open files, plus 1,000 (`ulimit -n`, or `--ulimit nofile=` in Docker).
+The test stopped at 9,500 stations, because that machine allows 20,000 files.
+`bench/load.exs` repeats the test.
+
+## Conformance
+
+The [Octane](https://github.com/evcorehq/octane) stories for OCPP 1.6 and 2.0.1
+give the same results against the EVCore engine directly and through the proxy,
+story by story.
 
 ## Build
 

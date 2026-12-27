@@ -34,10 +34,13 @@ test-functional: ## Functional tests only.
 test-integration: ## Integration tests only. Needs Docker.
 	mix test test/integration
 
+test-scripts: ## Run the bats tests of the shell scripts. Needs bats.
+	bats scripts
+
 e2e: ## Two CSMSs and one station in Docker (examples/two-csms).
 	examples/two-csms/check.sh
 
 format: ## Format the code.
 	mix format
 
-.PHONY: help setup check lint lint-md lint-sh test test-unit test-functional test-integration e2e format
+.PHONY: help setup check lint lint-md lint-sh test test-unit test-functional test-integration test-scripts e2e format

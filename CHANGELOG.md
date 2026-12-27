@@ -8,6 +8,8 @@ with the section names of Conventional Changelog. The project follows
 
 ## [Unreleased]
 
+## [v0.1.0] - 2026-12-27
+
 ### Features
 
 - Read and check the settings from environment variables. The program prints
@@ -36,7 +38,7 @@ with the section names of Conventional Changelog. The project follows
 ### Documentation
 
 - Add the design and the plan of the first release.
-
+- Record a load test with 9,500 stations.
 - Add an example with two CSMSs and one station in Docker.
 
 ### Tests
@@ -45,5 +47,6 @@ with the section names of Conventional Changelog. The project follows
 
 ### Build System
 
+- Publish a container image for amd64 and arm64 with each release.
 - Add CI: formatting, compiler warnings, Credo, Dialyzer, tests with a
   coverage floor of 70%, and markdownlint.
