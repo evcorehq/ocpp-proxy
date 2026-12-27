@@ -154,8 +154,8 @@ LIMIT 20;
 - Passwords appear as `***`. The messages can hold the card ids of drivers, so
   set `OCPP_PROXY_LOG_RETENTION_DAYS` to the time that you need.
 - The log is a copy. When PostgreSQL is slow or down, the relay continues and
-  up to 50,000 messages wait in memory. The proxy drops the messages above
-  that and counts them.
+  up to 50,000 messages (256 MB) wait in memory. The proxy drops the messages
+  above that and counts them.
 
 ## Health and metrics
 

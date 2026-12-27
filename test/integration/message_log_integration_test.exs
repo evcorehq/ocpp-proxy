@@ -123,6 +123,13 @@ defmodule OcppProxy.MessageLogIntegrationTest do
     assert MessageLog.stats() == %{waiting: 10, dropped: 15}
   end
 
+  test "drops what is too big to wait for the database" do
+    size = byte_size(entry(1).frame)
+    start("postgres://u:p@localhost:1/none", max_waiting_bytes: 3 * size)
+    for sequence <- 1..5, do: MessageLog.record(entry(sequence))
+    assert MessageLog.stats() == %{waiting: 3, dropped: 2}
+  end
+
   test "writes what waits when it stops", %{url: url} do
     start(url)
     for sequence <- 1..10, do: MessageLog.record(entry(sequence))

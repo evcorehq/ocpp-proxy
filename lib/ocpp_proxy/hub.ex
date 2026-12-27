@@ -14,6 +14,8 @@ defmodule OcppProxy.Hub do
     the connection of the station and run none of the effects after it, so the
     station keeps the message itself;
   - `{:save, change}`: store a change, now or later;
+  - `{:close_station, code, reason}`: close the connection of the station and
+    run none of the effects after it;
   - `{:answered, name, action, milliseconds}`: a system answered the station;
   - `{:control, name}`: another system is in control now.
 
@@ -59,7 +61,9 @@ defmodule OcppProxy.Hub do
           key: String.t(),
           start_ids: [String.t()],
           station_id: integer() | nil,
-          ids: %{optional(name()) => integer()}
+          ids: %{optional(name()) => integer()},
+          # The payload of the start, which tells a repeated start from a new one.
+          payload: map() | nil
         }
   @type takeover :: %{
           answer_wait: pos_integer(),
@@ -73,6 +77,7 @@ defmodule OcppProxy.Hub do
           | {:kept_back, name(), binary()}
           | {:keep, item()}
           | {:save, tuple()}
+          | {:close_station, 1000..4999, String.t()}
           | {:answered, name(), String.t(), non_neg_integer()}
           | {:control, name()}
 
@@ -86,6 +91,10 @@ defmodule OcppProxy.Hub do
             takeover: nil,
             # The request of the station that waits for its answer.
             station_call: nil,
+            # What the standbys answered to a copy of that request.
+            early_answers: %{},
+            # Whether the hub has what the proxy stored before.
+            known?: true,
             # The commands that the station works on, by the id that it knows.
             open_commands: %{},
             # Commands that the station did not answer in time, the newest first.
@@ -110,7 +119,8 @@ defmodule OcppProxy.Hub do
   - `:systems`: the other systems (`OcppProxy.System`);
   - `:takeover`: the rules of a takeover, or `nil` for none;
   - `:main_open?`: whether the main CSMS accepted the connection;
-  - `:kept` and `:transactions`: what the proxy stored before.
+  - `:kept` and `:transactions`: what the proxy stored before;
+  - `:known?`: `false` when the store did not answer. See `restore/2`.
   """
   @spec new(keyword(), integer()) :: t()
   def new(opts, now) do
@@ -136,6 +146,7 @@ defmodule OcppProxy.Hub do
       systems: Map.new([main | Enum.map(others, &system/1)], &{&1.name, &1}),
       takeover: takeover,
       control: if(takeover == nil or (main_open? and kept == []), do: @main, else: @proxy),
+      known?: Keyword.get(opts, :known?, true),
       transactions: Keyword.get(opts, :transactions, [])
     }
   end
@@ -150,6 +161,8 @@ defmodule OcppProxy.Hub do
       healthy_since: nil,
       # The request that waits for the answer of this system.
       pending: nil,
+      # Since when the system owes an answer, also after the request changed.
+      silent_since: nil,
       # The requests that wait for their turn, the oldest one first.
       queue: []
     }
@@ -178,16 +191,39 @@ defmodule OcppProxy.Hub do
     }
   end
 
+  @doc "Whether the hub has what the proxy stored before."
+  @spec known?(t()) :: boolean()
+  def known?(hub), do: hub.known?
+
+  @doc """
+  Takes what the store knows, when it did not answer at the start. Kept messages
+  come before everything else, so with one of those the station must start again.
+  """
+  @spec restore(t(), %{transactions: [transaction()], kept: [item()]}) :: {[effect()], t()}
+  def restore(hub, %{transactions: transactions, kept: kept}) do
+    main = hub.systems[@main]
+    here = Enum.map(List.wrap(main.pending) ++ main.queue, & &1.key)
+
+    if Enum.all?(kept, &(&1.key in here)) do
+      all = Enum.uniq_by(hub.transactions ++ transactions, & &1.key)
+      done(%{hub | known?: true, transactions: Enum.take(all, @max_transactions)})
+    else
+      hub |> close_station() |> done()
+    end
+  end
+
+  defp close_station(hub), do: effect(hub, {:close_station, 1011, "the CSMS is not available"})
+
   ## Events
 
   @doc "A system accepted the connection."
   @spec opened(t(), name(), integer()) :: {[effect()], t()}
   def opened(hub, name, now) do
-    hub = update_system(hub, name, &%{&1 | open?: true, pending: nil})
+    hub = update_system(hub, name, &%{&1 | open?: true, pending: nil, silent_since: nil})
 
     cond do
       name != @main -> hub |> ask_again(name) |> pump(name, now) |> done()
-      hub.control == @main -> hub |> ask_main(now) |> done()
+      hub.control == @main -> hub |> ask_main(now) |> pump(@main, now) |> done()
       true -> hub |> tell_missed() |> pump(@main, now) |> done()
     end
   end
@@ -197,7 +233,7 @@ defmodule OcppProxy.Hub do
   def closed(hub, name, now) do
     hub
     |> update_system(name, fn system ->
-      %{retry_pending(system) | open?: false, healthy_since: nil}
+      %{retry_pending(system) | open?: false, healthy_since: nil, silent_since: nil}
     end)
     |> drop_commands_of(name)
     |> send_commands(now)
@@ -240,9 +276,19 @@ defmodule OcppProxy.Hub do
 
   def from_system(hub, name, text, {:ok, %Envelope{type: type} = answer}, now)
       when type in [:call_result, :call_error] do
-    if name == @main and hub.control == @main,
-      do: hub |> main_answer(text, answer, now) |> done(),
-      else: hub |> system_answer(name, text, answer, now) |> done()
+    hub = update_system(hub, name, &%{&1 | silent_since: nil, failures: 0})
+
+    hub =
+      if name == @main and hub.control == @main and not kept?(hub.systems[@main].pending),
+        do: main_answer(hub, text, answer, now),
+        else: system_answer(hub, name, text, answer, now)
+
+    # A late answer to an older request: the last one is still open.
+    hub
+    |> update_system(name, fn system ->
+      %{system | silent_since: system.silent_since || (system.pending && system.pending.at)}
+    end)
+    |> done()
   end
 
   def from_system(hub, @main, text, _envelope, _now) do
@@ -269,7 +315,22 @@ defmodule OcppProxy.Hub do
   ## Requests of the station
 
   defp station_call(hub, item, now) do
-    hub = note_start(%{hub | station_call: Map.put(item, :at, now)}, item)
+    # Without the store, nobody knows which transaction this id of the proxy
+    # belongs to. The station keeps the message and sends it again.
+    if not hub.known? and own_unknown_id?(hub, item),
+      do: close_station(hub),
+      else: take_station_call(hub, item, now)
+  end
+
+  defp own_unknown_id?(hub, item) do
+    id = Actions.transaction_id(hub.family, item.action, item.payload)
+
+    is_integer(id) and id >= @first_own_id and find_transaction(hub, & &1.station_id, id) == nil
+  end
+
+  defp take_station_call(hub, item, now) do
+    hub = %{hub | station_call: Map.put(item, :at, now), early_answers: %{}}
+    hub = note_start(hub, item)
     hub = if hub.control == @main, do: ask_main(hub, now), else: keep_for_main(hub, item, now)
 
     hub =
@@ -282,11 +343,14 @@ defmodule OcppProxy.Hub do
   end
 
   # In the normal case a request goes to the main CSMS as it arrived, at once.
-  # While the connection is away, the request waits in `station_call`.
+  # While the connection is away, or a kept message is on its way, the request
+  # waits in `station_call`.
   defp ask_main(%{station_call: nil} = hub, _now), do: hub
 
   defp ask_main(hub, now) do
-    if hub.systems[@main].open? do
+    main = hub.systems[@main]
+
+    if main.open? and not kept?(main.pending) do
       item = hub.station_call
 
       # An id that the hub does not know belongs to a transaction from before.
@@ -297,18 +361,25 @@ defmodule OcppProxy.Hub do
         end
 
       hub
-      |> update_system(@main, &%{&1 | pending: Map.put(item, :at, now)})
+      |> put_pending(@main, Map.put(item, :at, now))
       |> effect({:to_system, @main, "station", text})
     else
       hub
     end
   end
 
-  # A standby in control lost its connection before it answered.
+  # The standby in control must answer the open request of the station. It may
+  # have its copy, or it lost its connection before it answered.
   defp ask_again(%{control: name, station_call: call} = hub, name) when call != nil do
-    if waiting?(hub.systems[name], call.id),
-      do: hub,
-      else: enqueue(hub, name, Map.delete(call, :at))
+    case hub.early_answers do
+      %{^name => text} ->
+        hub |> answer_from(name, text) |> close_station_call(call.id)
+
+      _none ->
+        if waiting?(hub.systems[name], call.id),
+          do: hub,
+          else: enqueue(hub, name, Map.delete(call, :at))
+    end
   end
 
   defp ask_again(hub, _name), do: hub
@@ -323,7 +394,8 @@ defmodule OcppProxy.Hub do
     cond do
       Actions.keep?(hub.family, item.action, item.payload) ->
         # A station that got no answer sends the message again.
-        if Enum.any?(main.queue, &same?(&1, item)) or same?(main.pending, item) do
+        if Enum.any?(main.queue, &same?(&1, item)) or same?(main.pending, item) or
+             started?(hub, item) do
           hub
         else
           item = %{item | key: Ecto.UUID.generate()}
@@ -337,6 +409,16 @@ defmodule OcppProxy.Hub do
         remember_missed(hub, item)
     end
   end
+
+  # The main CSMS has the start already.
+  defp started?(hub, %{action: "StartTransaction"} = item) do
+    index = start_index(hub, item)
+    index != nil and Map.has_key?(Enum.at(hub.transactions, index).ids, @main)
+  end
+
+  defp started?(_hub, _item), do: false
+
+  defp kept?(pending), do: pending != nil and pending.key != nil
 
   defp same?(nil, _item), do: false
   defp same?(kept, item), do: kept.action == item.action and kept.payload == item.payload
@@ -426,16 +508,30 @@ defmodule OcppProxy.Hub do
       {item, system} ->
         hub = put_in(hub.systems[name], system)
         hub = hub |> learn(name, item, answer) |> answered(name, item, now)
-        live? = hub.control == name and hub.station_call != nil and hub.station_call.id == item.id
 
-        hub =
-          if live?,
-            do: hub |> answer_from(name, text) |> close_station_call(item.id),
-            else: effect(hub, {:kept_back, name, text})
-
-        hub |> settle(name, item, answer) |> pump(name, now)
+        hub
+        |> pass_answer(name, item, text)
+        |> settle(name, item, answer)
+        |> ask_main_next(name, now)
+        |> pump(name, now)
     end
   end
+
+  # Only the answer of the system in control reaches the station.
+  defp pass_answer(%{station_call: %{id: id}} = hub, name, %{id: id, key: nil}, text) do
+    if hub.control == name,
+      do: hub |> answer_from(name, text) |> close_station_call(id),
+      else: put_in(hub.early_answers[name], text) |> effect({:kept_back, name, text})
+  end
+
+  defp pass_answer(hub, name, _item, text), do: effect(hub, {:kept_back, name, text})
+
+  # A request of the station goes before the next kept message.
+  defp ask_main_next(%{control: @main} = hub, @main, now) do
+    if hub.systems[@main].pending, do: hub, else: ask_main(hub, now)
+  end
+
+  defp ask_main_next(hub, _name, _now), do: hub
 
   # The answer to the open request, or a late answer to one that waits again.
   defp take(%{pending: %{id: id} = item} = system, id), do: {item, %{system | pending: nil}}
@@ -505,7 +601,7 @@ defmodule OcppProxy.Hub do
          %{"transactionId" => id}
        )
        when is_integer(id) do
-    update_transaction(hub, item.id, fn transaction ->
+    update_transaction(hub, item, fn transaction ->
       transaction = put_in(transaction.ids[name], id)
       # The station gets the id of the main CSMS, so it can do without the proxy.
       if name == hub.control and name == @main,
@@ -539,7 +635,7 @@ defmodule OcppProxy.Hub do
     started =
       Enum.find(hub.transactions, fn transaction ->
         # The station sends the start again when it got no answer.
-        hub.control != @main and transaction[:payload] == item.payload
+        hub.control != @main and transaction.payload == item.payload
       end)
 
     transaction =
@@ -567,8 +663,16 @@ defmodule OcppProxy.Hub do
 
   defp own_id, do: Enum.random(@first_own_id..@last_own_id)
 
-  defp update_transaction(hub, start_id, change) do
-    case Enum.find_index(hub.transactions, &(start_id in &1.start_ids)) do
+  # A station may use its message ids again after a restart, so the payload
+  # decides between two starts with the same id.
+  defp start_index(hub, start) do
+    Enum.find_index(hub.transactions, fn transaction ->
+      start.id in transaction.start_ids and transaction.payload == start.payload
+    end)
+  end
+
+  defp update_transaction(hub, start, change) do
+    case start_index(hub, start) do
       nil ->
         hub
 
@@ -583,12 +687,13 @@ defmodule OcppProxy.Hub do
   defp save_transaction(%{names: [@main], takeover: nil} = hub, _transaction), do: hub
 
   defp save_transaction(hub, transaction) do
-    effect(hub, {:save, {:transaction, Map.delete(transaction, :payload)}})
+    effect(hub, {:save, {:transaction, transaction}})
   end
 
   # The id that the proxy gave the station for a start, when it gave one.
-  defp station_id(hub, %{action: "StartTransaction", id: id}) do
-    Enum.find_value(hub.transactions, &(id in &1.start_ids && &1.station_id))
+  defp station_id(hub, %{action: "StartTransaction"} = start) do
+    index = start_index(hub, start)
+    index && Enum.at(hub.transactions, index).station_id
   end
 
   defp station_id(_hub, _call), do: nil
@@ -597,7 +702,16 @@ defmodule OcppProxy.Hub do
   defp text_for(hub, name, item) do
     case Actions.transaction_id(hub.family, item.action, item.payload) do
       nil -> {:ok, item.text}
-      id -> translate(item.text, id, find_transaction(hub, & &1.station_id, id), & &1.ids[name])
+      id -> text_with_id(hub, name, item, id)
+    end
+  end
+
+  defp text_with_id(hub, name, item, id) do
+    case find_transaction(hub, & &1.station_id, id) do
+      # The transaction began before the proxy was there: the main CSMS gave
+      # the station this id.
+      nil when name == @main and id < @first_own_id -> {:ok, item.text}
+      transaction -> translate(item.text, id, transaction, & &1.ids[name])
     end
   end
 
@@ -645,6 +759,8 @@ defmodule OcppProxy.Hub do
   end
 
   # Sends the next request when the system is free.
+  defp pump(%{control: @main, station_call: %{}} = hub, @main, _now), do: hub
+
   defp pump(hub, name, now) do
     case hub.systems[name] do
       %{open?: true, pending: nil, queue: [%{hold?: true} | _rest]} ->
@@ -674,14 +790,16 @@ defmodule OcppProxy.Hub do
     |> pump(name, now)
   end
 
-  defp put_pending(hub, name, item), do: put_in(hub.systems[name].pending, item)
+  defp put_pending(hub, name, item) do
+    update_system(hub, name, &%{&1 | pending: item, silent_since: &1.silent_since || item.at})
+  end
 
   # What the proxy must deliver waits at the front again.
   defp retry_pending(%{pending: %{key: key} = item} = system) when key != nil do
     %{system | pending: nil, queue: [item | system.queue]}
   end
 
-  defp retry_pending(system), do: %{system | pending: nil}
+  defp retry_pending(system), do: %{system | pending: nil, silent_since: nil}
 
   ## Commands of the systems
 
@@ -805,24 +923,41 @@ defmodule OcppProxy.Hub do
         late_commands: Enum.take(late ++ hub.late_commands, @max_late_commands)
     }
 
-    each_system(hub, fn hub, name ->
-      # The direct request to the main CSMS has the time limit of the station.
-      direct? = name == @main and hub.control == @main
-      update_system(hub, name, &retry_stale(&1, direct?, now))
-    end)
+    hub
+    |> each_system(&retry_stale(&1, &2, now))
+    |> answer_unasked()
   end
 
-  defp retry_stale(system, direct?, now) do
-    stale? = system.pending != nil and now - system.pending.at > @answer_time
-    system = if stale? and not direct?, do: retry_pending(system), else: system
-    %{system | queue: Enum.map(system.queue, &Map.delete(&1, :hold?))}
+  # The standby in control did not answer in time, and nothing asks it again.
+  defp answer_unasked(%{control: name, station_call: %{id: id}} = hub)
+       when name not in [@main, @proxy] do
+    system = hub.systems[name]
+    if system.open? and not waiting?(system, id), do: answer_station(hub), else: hub
+  end
+
+  defp answer_unasked(hub), do: hub
+
+  defp retry_stale(hub, name, now) do
+    system = hub.systems[name]
+    pending = system.pending
+    # The direct request to the main CSMS has the time limit of the station.
+    direct? = name == @main and hub.control == @main and not kept?(pending)
+    stale? = pending != nil and now - pending.at > @answer_time and not direct?
+
+    retried = if stale?, do: retry_pending(system), else: system
+    # Another system that skipped one copy can still be healthy. The main CSMS
+    # and the system in control must answer.
+    forgive? = name not in [@main, hub.control]
+    silent_since = if forgive?, do: retried.silent_since, else: system.silent_since
+    queue = Enum.map(retried.queue, &Map.delete(&1, :hold?))
+    put_in(hub.systems[name], %{retried | silent_since: silent_since, queue: queue})
   end
 
   defp health(%{takeover: nil} = hub, _name, _now), do: hub
 
   defp health(hub, name, now) do
     update_system(hub, name, fn system ->
-      late? = system.pending != nil and now - system.pending.at > hub.takeover.answer_wait
+      late? = system.silent_since != nil and now - system.silent_since > hub.takeover.answer_wait
 
       if system.open? and not late?,
         do: %{system | failures: 0, healthy_since: system.healthy_since || now},
@@ -894,7 +1029,7 @@ defmodule OcppProxy.Hub do
   defp take_call(hub, call, true, now) do
     hub =
       if hub.family == :v16 and call.action == "StartTransaction",
-        do: update_transaction(hub, call.id, &%{&1 | station_id: &1.station_id || own_id()}),
+        do: update_transaction(hub, call, &%{&1 | station_id: &1.station_id || own_id()}),
         else: hub
 
     keep_for_main(hub, call, now)

@@ -5,6 +5,10 @@ defmodule OcppProxy.StationSocket do
 
   alias OcppProxy.{CloseCode, Session}
 
+  # So many messages wait only when the station sends much faster than OCPP
+  # allows: one request at a time.
+  @max_waiting 1_000
+
   # A station without any sign of life after two pings is lost.
   @missed_pings 2
 
@@ -19,7 +23,10 @@ defmodule OcppProxy.StationSocket do
   @impl WebSock
   def handle_in({text, opcode: :text}, state) when byte_size(text) <= state.max_message_size do
     Session.from_station(state.session, text)
-    {:ok, %{state | unanswered_pings: 0}}
+
+    if waiting(state.session) > @max_waiting,
+      do: {:stop, :normal, {1008, "too many messages"}, state},
+      else: {:ok, %{state | unanswered_pings: 0}}
   end
 
   def handle_in({_text, opcode: :text}, state) do
@@ -55,6 +62,13 @@ defmodule OcppProxy.StationSocket do
   end
 
   def handle_info(_message, state), do: {:ok, state}
+
+  defp waiting(session) do
+    case Process.info(session, :message_queue_len) do
+      {:message_queue_len, length} -> length
+      nil -> 0
+    end
+  end
 
   defp schedule_ping(state), do: Process.send_after(self(), :ping, state.ping_interval)
 end

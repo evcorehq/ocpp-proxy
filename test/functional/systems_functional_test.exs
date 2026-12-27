@@ -18,12 +18,22 @@ defmodule OcppProxy.SystemsFunctionalTest do
          main: %{url: main.url, ca_file: nil}, systems: [system], address: {{127, 0, 0, 1}, 0}}
       )
 
-    path = "/ocpp/CP%20#{Elixir.System.unique_integer([:positive])}"
+    identity = "%20#{Elixir.System.unique_integer([:positive])}"
+    path = "/ocpp/CP" <> identity
     port = Listener.port(listener)
     station = FakeStation.start(port: port, path: path, authorization: "Basic c2VjcmV0")
     assert_receive {:main, :connected, main_conn, _request}
     assert_receive {:station, ^station, {:open, _headers}}
-    %{station: station, main: main_conn, path: path, support: support}
+    [{session, _rank}] = Registry.lookup(OcppProxy.SessionRegistry, URI.decode("CP" <> identity))
+
+    %{
+      station: station,
+      main: main_conn,
+      path: path,
+      port: port,
+      support: support,
+      session: session
+    }
   end
 
   defp start_with_support(system \\ []) do
@@ -103,5 +113,43 @@ defmodule OcppProxy.SystemsFunctionalTest do
     assert %{control: "main", version: "ocpp1.6", systems: [main, support]} = status
     assert %{name: "main", connected: true} = main
     assert %{name: "support", connected: true, waiting: 0} = support
+  end
+
+  test "a replaced connection leaves the CSMS at once, also when the station is gone" do
+    test = start_with_support()
+    # The network of the station is gone: it answers nothing, not even a close.
+    :sys.suspend(test.station)
+    port = test.port
+    second = FakeStation.start(port: port, path: test.path)
+    assert_receive {:station, ^second, {:open, _headers}}
+    assert_receive {:main, :closed, main_conn, _reason}
+    assert main_conn == test.main
+    assert_receive {:support, :closed, support_conn, _reason}
+    assert support_conn == test.support_conn
+
+    # Only the new connection stays, and nobody connects a third time.
+    assert_receive {:main, :connected, _conn, _request}
+    refute_receive {:main, :connected, _conn, _request}, 1_500
+  end
+
+  test "a station that sends without end is closed" do
+    %{station: station, session: session} = start([])
+    :sys.suspend(session)
+    for _count <- 1..1_100, do: FakeStation.send_text(station, ~s([2,"1","Heartbeat",{}]))
+    assert_receive {:station, ^station, {:closed, 1008}}, 5_000
+  end
+
+  test "a crash report shows no password" do
+    test = start(password: "topsecret")
+
+    for process <- [test.session | linked(test.session)] do
+      refute inspect(:sys.get_status(process), limit: :infinity) =~ ~r/c2VjcmV0|topsecret/
+    end
+  end
+
+  defp linked(process) do
+    {:links, links} = Process.info(process, :links)
+    # The supervisor of the sessions is linked too.
+    links -- [Process.whereis(OcppProxy.SessionSupervisor)]
   end
 end

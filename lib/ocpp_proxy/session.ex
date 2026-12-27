@@ -21,7 +21,18 @@ defmodule OcppProxy.Session do
   use GenServer, restart: :temporary
 
   alias OCPPJ.Envelope
-  alias OcppProxy.{Hub, Keeper, MessageLog, Metrics, Sessions, Store, TimeLimit, Upstream}
+
+  alias OcppProxy.{
+    CrashReport,
+    Hub,
+    Keeper,
+    MessageLog,
+    Metrics,
+    Sessions,
+    Store,
+    TimeLimit,
+    Upstream
+  }
 
   require Logger
 
@@ -114,7 +125,9 @@ defmodule OcppProxy.Session do
       # The process that takes messages for the station. Until it is there,
       # the messages wait in the outbox, the newest one first.
       socket: nil,
-      outbox: []
+      outbox: [],
+      # The station must go: nothing else happens any more.
+      closing?: false
     }
 
     {:ok, connect(@main, state)}
@@ -138,16 +151,27 @@ defmodule OcppProxy.Session do
   @impl GenServer
   def handle_cast({:attach, socket}, state) do
     state.outbox |> Enum.reverse() |> Enum.each(&send(socket, &1))
-    {:noreply, %{state | socket: socket, outbox: []}}
+    continue(%{state | socket: socket, outbox: []})
   end
+
+  def handle_cast(_message, %{closing?: true} = state), do: {:noreply, state}
 
   def handle_cast({:from_station, text}, state) do
     envelope = Envelope.parse(text)
     Metrics.message("station", envelope)
-    {:noreply, hub(state, &Hub.from_station(&1, text, envelope, &2))}
+    continue(hub(state, &Hub.from_station(&1, text, envelope, &2)))
   end
 
   @impl GenServer
+  def handle_info(
+        {:DOWN, _ref, :process, station, _reason},
+        %{facts: %{station: station}} = state
+      ) do
+    {:stop, :normal, close_upstreams(state)}
+  end
+
+  def handle_info(_message, %{closing?: true} = state), do: {:noreply, state}
+
   def handle_info({:upstream, upstream, event}, state) do
     case name_of(upstream, state) do
       nil ->
@@ -160,23 +184,16 @@ defmodule OcppProxy.Session do
   end
 
   def handle_info({:replaced, _rank}, state) do
-    {:noreply, close_station(1000, "replaced by a newer connection", state)}
+    continue(close_station(1000, "replaced by a newer connection", state))
   end
 
   def handle_info(:check, state) do
     schedule_check(state)
-    {:noreply, hub(state, &Hub.check/2)}
+    state = if Hub.known?(state.hub), do: state, else: load_again(state)
+    continue(if state.closing?, do: state, else: hub(state, &Hub.check/2))
   end
 
   def handle_info({:connect, name}, state), do: {:noreply, connect(name, state)}
-
-  def handle_info(
-        {:DOWN, _ref, :process, station, _reason},
-        %{facts: %{station: station}} = state
-      ) do
-    for {_name, upstream} <- state.upstreams, do: Upstream.close(upstream, 1000, "")
-    {:stop, :normal, state}
-  end
 
   def handle_info({:EXIT, _pid, :normal}, state), do: {:noreply, state}
 
@@ -188,6 +205,18 @@ defmodule OcppProxy.Session do
   end
 
   def handle_info(_message, state), do: {:noreply, state}
+
+  # The login of the station must not get into a crash report.
+  @impl GenServer
+  def format_status(status), do: CrashReport.hide(status)
+
+  # After the order to close, a socket can wait a minute for a station that is
+  # not there any more. The session does not wait with it: its connections would
+  # compete with those of the next session.
+  defp continue(%{closing?: true, socket: socket} = state) when socket != nil,
+    do: {:stop, :normal, state}
+
+  defp continue(state), do: {:noreply, state}
 
   ## The connections
 
@@ -247,28 +276,28 @@ defmodule OcppProxy.Session do
   defp handle_upstream(name, {:text, text}, state) do
     envelope = Envelope.parse(text)
     Metrics.message(name, envelope)
-    {:noreply, hub(state, &Hub.from_system(&1, name, text, envelope, &2))}
+    continue(hub(state, &Hub.from_system(&1, name, text, envelope, &2)))
   end
 
   defp handle_upstream(name, {:open, _subprotocol}, state) do
     state = %{state | retries: Map.delete(state.retries, name)}
-    {:noreply, hub(state, &Hub.opened(&1, name, &2))}
+    continue(hub(state, &Hub.opened(&1, name, &2)))
   end
 
   defp handle_upstream(@main, {:closed, code, reason}, %{facts: %{takeover: nil}} = state) do
     reason = if is_binary(reason), do: reason, else: ""
-    {:noreply, close_station(code, reason, state)}
+    continue(close_station(code, reason, state))
   end
 
   # The main CSMS does not know the station any more. That is an answer, not an
   # outage.
   defp handle_upstream(@main, {:refused, status}, state) when status < 500 do
-    {:noreply, close_station(1008, "refused by the CSMS", state)}
+    continue(close_station(1008, "refused by the CSMS", state))
   end
 
   defp handle_upstream(name, _failure, state) do
     state = retry(name, forget(name, state))
-    {:noreply, hub(state, &Hub.closed(&1, name, &2))}
+    continue(hub(state, &Hub.closed(&1, name, &2)))
   end
 
   defp forget(name, state), do: %{state | upstreams: Map.delete(state.upstreams, name)}
@@ -284,10 +313,20 @@ defmodule OcppProxy.Session do
   ## The start
 
   defp accept(subprotocol, main_open?, state) do
-    _rank = Sessions.take_over(state.identity)
     facts = state.facts
     stateful? = facts.takeover != nil or facts.systems != []
-    known = if stateful?, do: load(state.identity), else: %{}
+    known = if stateful?, do: load(state.identity), else: {:ok, %{}}
+
+    # Without the main CSMS the station needs a proxy that knows its charges.
+    if known == :unknown and not main_open?,
+      do: answer({:unreachable, :store}, state),
+      else: accept(subprotocol, main_open?, known, stateful?, state)
+  end
+
+  defp accept(subprotocol, main_open?, loaded, stateful?, state) do
+    _rank = Sessions.take_over(state.identity)
+    facts = state.facts
+    known = if loaded == :unknown, do: %{}, else: elem(loaded, 1)
 
     hub =
       Hub.new(
@@ -296,6 +335,7 @@ defmodule OcppProxy.Session do
           systems: facts.systems,
           takeover: hub_rules(facts.takeover),
           main_open?: main_open?,
+          known?: loaded != :unknown,
           kept: Map.get(known, :kept, []),
           transactions: Map.get(known, :transactions, [])
         ],
@@ -332,11 +372,18 @@ defmodule OcppProxy.Session do
   defp load(identity) do
     case TimeLimit.run(fn -> Store.load(identity) end, @store_timeout) do
       {:ok, known} ->
-        known
+        {:ok, known}
 
       {:error, problem} ->
         Logger.warning("could not load what the store knows about #{identity}: #{text(problem)}")
-        %{}
+        :unknown
+    end
+  end
+
+  defp load_again(state) do
+    case load(state.identity) do
+      {:ok, known} -> hub(state, fn hub, _now -> Hub.restore(hub, known) end)
+      :unknown -> state
     end
   end
 
@@ -440,6 +487,10 @@ defmodule OcppProxy.Session do
     end
   end
 
+  defp effect({:close_station, code, reason}, state) do
+    {:halt, close_station(code, reason, state)}
+  end
+
   defp effect({:save, change}, state) do
     Keeper.save(state.keeper, change)
     state
@@ -483,7 +534,15 @@ defmodule OcppProxy.Session do
     %{state | sequence: sequence}
   end
 
-  defp close_station(code, reason, state), do: to_station({:close_station, code, reason}, state)
+  defp close_station(code, reason, state) do
+    state = to_station({:close_station, code, reason}, close_upstreams(state))
+    %{state | closing?: true}
+  end
+
+  defp close_upstreams(state) do
+    for {_name, upstream} <- state.upstreams, do: Upstream.close(upstream, 1000, "")
+    %{state | upstreams: %{}}
+  end
 
   defp to_station(message, %{socket: nil} = state) do
     %{state | outbox: [message | state.outbox]}

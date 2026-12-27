@@ -215,6 +215,43 @@ defmodule OcppProxy.TakeoverIntegrationTest do
     {_output, 0} = Elixir.System.cmd("docker", ["unpause", id])
   end
 
+  test "a charge of an outage ends in the main CSMS, although the store was away", context do
+    main = csms(:main)
+    port = proxy(main)
+    first = station(port)
+    ask(first, "Heartbeat", %{})
+    ask(first, "Authorize", %{"idTag" => "CARD"})
+    wait_until(fn -> Repo.query!("SELECT 1 FROM ocpp_proxy_stations").num_rows == 1 end)
+    FakeCsms.stop(main)
+    control("proxy")
+    assert %{"transactionId" => id} = ask(first, "StartTransaction", @start)
+    csms(:main, port: main.port, first: 7)
+    assert_receive {:main, "StartTransaction", @start}, 5_000
+
+    wait_until(fn ->
+      Repo.query!("SELECT 1 FROM ocpp_proxy_transactions WHERE system_ids ? 'main'").num_rows == 1
+    end)
+
+    FakeStation.drop(first)
+
+    container = context.server.container.container_id
+    {_output, 0} = Elixir.System.cmd("docker", ["pause", container])
+    on_exit(fn -> Elixir.System.cmd("docker", ["unpause", container]) end)
+    # The proxy waits two seconds for the store.
+    second = FakeStation.start(port: port, path: "/ocpp/CP1")
+    assert_receive {:station, ^second, {:open, _headers}}, 5_000
+    stop = ~s([2,"e1","StopTransaction",{"transactionId":#{id},"meterStop":9}])
+    FakeStation.send_text(second, stop)
+    assert_receive {:station, ^second, {:closed, 1011}}, 5_000
+    refute_received {:main, "StopTransaction", _payload}
+    {_output, 0} = Elixir.System.cmd("docker", ["unpause", container])
+
+    third = station(port)
+    wait_until(fn -> match?([_one], OcppProxy.Sessions.statuses()) end)
+    ask(third, "StopTransaction", %{"transactionId" => id, "meterStop" => 9})
+    assert_receive {:main, "StopTransaction", %{"transactionId" => 7}}, 5_000
+  end
+
   test "a refused message is listed" do
     key = Ecto.UUID.generate()
     text = ~s([2,"s1","StartTransaction",{"idTag":"A"}])
@@ -232,13 +269,15 @@ defmodule OcppProxy.TakeoverIntegrationTest do
 
   test "a change that cannot be stored does not stop the ones after it" do
     keeper = start_supervised!({Keeper, "CP1"})
-    bad = %{key: "no uuid", start_ids: [], station_id: 1, ids: %{}}
+    bad = %{key: "no uuid", start_ids: [], station_id: 1, ids: %{}, payload: @start}
     :ok = Keeper.save(keeper, {:transaction, bad})
 
     :ok =
       Keeper.save(keeper, {:transaction, %{bad | key: Ecto.UUID.generate(), ids: %{"main" => 1}}})
 
-    wait_until(fn -> match?(%{transactions: [%{ids: %{"main" => 1}}]}, Store.load("CP1")) end)
+    wait_until(fn ->
+      match?(%{transactions: [%{ids: %{"main" => 1}, payload: @start}]}, Store.load("CP1"))
+    end)
   end
 
   test "a login is stored as a salted hash" do

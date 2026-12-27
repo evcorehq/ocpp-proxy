@@ -201,7 +201,7 @@ defmodule OcppProxy.HubTest do
   end
 
   defp transaction(station_id, ids) do
-    %{key: "k#{station_id}", start_ids: [], station_id: station_id, ids: ids}
+    %{key: "k#{station_id}", start_ids: [], station_id: station_id, ids: ids, payload: nil}
   end
 
   describe "the transaction id of OCPP 1.6" do
@@ -309,9 +309,15 @@ defmodule OcppProxy.HubTest do
           ~s([3,"s1",{"transactionId":5,"idTagInfo":{"status":"Accepted"}}])
         )
 
+      # It is not asked again: a CSMS may not answer the same message twice.
       test = wait(test, 3)
-      assert sent(test, "support") == [@start]
+      assert sent(test, "support") == []
       assert [%{text: @start}] = kept(test)
+
+      assert [3, "s1", %{"idTagInfo" => %{"status" => "Accepted"}, "transactionId" => id}] =
+               test |> sent("station") |> decode()
+
+      assert id >= 1_000_000_000
     end
 
     test "moves from one standby to the proxy" do
@@ -454,6 +460,125 @@ defmodule OcppProxy.HubTest do
 
       refute context.id == id
     end
+  end
+
+  describe "ids of transactions that the hub cannot match" do
+    @old_stop ~s([2,"e1","StopTransaction",{"transactionId":10,"meterStop":9}])
+
+    test "from before the proxy go unchanged to the main CSMS after an outage" do
+      test = hub() |> outage() |> station(@old_stop) |> open("main")
+      assert sent(test, "main") == [@old_stop]
+      assert saved(test, :not_reconciled) == []
+    end
+
+    test "that the proxy gave stay with the station until the store answers" do
+      stop = String.replace(@old_stop, "10", "1000000005")
+      test = hub(known?: false) |> station(stop)
+      assert [{:close_station, 1011, _reason}] = test.effects
+
+      transaction = transaction(1_000_000_005, %{"main" => 3})
+      known = %{transactions: [transaction], kept: []}
+      test = event(hub(known?: false), fn hub, _now -> Hub.restore(hub, known) end)
+      assert test.effects == []
+      assert Hub.known?(test.hub)
+
+      assert [~s([2,"e1","StopTransaction",{"transactionId":3,"meterStop":9}])] =
+               test |> station(stop) |> sent("main")
+    end
+
+    test "make the station connect again when kept messages turn up late" do
+      item = %{id: "s1", action: "StartTransaction", payload: %{}, text: @start, key: "k"}
+      known = %{transactions: [], kept: [Map.put(item, :attempts, 0)]}
+      test = event(hub(known?: false), fn hub, _now -> Hub.restore(hub, known) end)
+      assert [{:close_station, 1011, _reason}] = test.effects
+    end
+  end
+
+  describe "a repeated start" do
+    test "after a reconnection belongs to the first one" do
+      test = hub(cards: ["card"]) |> outage() |> station(@start)
+      [item] = kept(test)
+      [{:transaction, transaction}] = saved(test, :transaction)
+
+      # The answer was lost with the connection, so the station asks again.
+      test =
+        hub(
+          cards: ["card"],
+          main_open?: false,
+          kept: [item],
+          transactions: [transaction]
+        )
+
+      test = station(test, String.replace(@start, "s1", "x9"))
+      assert kept(test) == []
+      [3, "x9", %{"transactionId" => id}] = test |> sent("station") |> decode()
+      assert id == transaction.station_id
+
+      test = station(test, ~s([2,"e1","StopTransaction",{"transactionId":#{id}}]))
+      test = test |> open("main") |> system("main", ~s([3,"s1",{"transactionId":32}]))
+      assert sent(test, "main") == [~s([2,"e1","StopTransaction",{"transactionId":32}])]
+    end
+
+    test "that the main CSMS has already is not kept again" do
+      payload = JSON.decode!(@start) |> List.last()
+      known = %{transaction(1_000_000_005, %{"main" => 32}) | payload: payload}
+      test = hub(cards: ["card"], main_open?: false, transactions: [known])
+      test = station(test, @start)
+      assert kept(test) == []
+      assert [3, "s1", %{"transactionId" => 1_000_000_005}] = test |> sent("station") |> decode()
+    end
+
+    test "is not mixed up with another start that has the same message id" do
+      second = String.replace(@start, ~s("meterStart":0), ~s("meterStart":7))
+      test = hub(cards: ["card"]) |> outage() |> station(@start)
+      [3, "s1", %{"transactionId" => first_id}] = test |> sent("station") |> decode()
+      test = station(test, ~s([2,"e1","StopTransaction",{"transactionId":#{first_id}}]))
+      test = test |> station(second) |> open("main")
+      assert sent(test, "main") == [@start]
+      test = system(test, "main", ~s([3,"s1",{"transactionId":32}]))
+      assert sent(test, "main") == [~s([2,"e1","StopTransaction",{"transactionId":32}])]
+    end
+  end
+
+  test "a main CSMS that hangs loses control although the station keeps asking" do
+    test = hub() |> open("support")
+
+    test =
+      Enum.reduce(1..4, test, fn number, test ->
+        test |> station(~s([2,"h#{number}","Heartbeat",{}])) |> wait(2)
+      end)
+
+    assert Hub.control(test.hub) == "support"
+  end
+
+  test "a late answer of the main CSMS shows that it works" do
+    test = hub() |> open("support") |> station(@heartbeat) |> wait(2)
+    test = test |> station(~s([2,"h2","Heartbeat",{}])) |> system("main", ~s([3,"h1",{}]))
+    assert Hub.control(wait(test, 1).hub) == "main"
+  end
+
+  test "without the takeover rules kept messages still reach the main CSMS once" do
+    item = %{
+      id: "s1",
+      action: "StopTransaction",
+      payload: %{"transactionId" => 3},
+      text: @old_stop |> String.replace("e1", "s1"),
+      key: "k",
+      attempts: 0
+    }
+
+    test = hub(takeover?: false, kept: [item]) |> open("main")
+    assert sent(test, "main") == [item.text]
+
+    # A request of the station waits for its turn.
+    test = station(test, @heartbeat)
+    assert sent(test, "main") == []
+    test = system(test, "main", ~s([3,"s1",{}]))
+    assert saved(test, :delivered) == [{:delivered, "k"}]
+    assert sent(test, "station") == []
+    assert sent(test, "main") == [@heartbeat]
+    test = system(test, "main", ~s([3,"h1",{}]))
+    assert sent(test, "station") == [~s([3,"h1",{}])]
   end
 
   test "a station with kept messages starts without the main CSMS in control" do

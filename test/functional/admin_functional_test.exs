@@ -12,7 +12,7 @@ defmodule OcppProxy.AdminFunctionalTest do
   end
 
   setup do
-    start_supervised!(Metrics)
+    start_supervised!({Metrics, collect_time: 50})
     admin = start_supervised!({Admin, address: {{127, 0, 0, 1}, 0}})
     %{admin: Listener.port(admin)}
   end
@@ -37,6 +37,16 @@ defmodule OcppProxy.AdminFunctionalTest do
     assert %{"stations" => stations} = JSON.decode!(body)
     assert is_list(stations)
     assert {503, _body} = get(admin, "/not-reconciled")
+  end
+
+  # The library keeps each measurement until somebody asks for the metrics.
+  test "the measurements do not pile up when nobody asks", %{admin: admin} do
+    for _count <- 1..100, do: Metrics.answered("main", "Heartbeat", 5)
+    table = TelemetryMetricsPrometheus.Core.Registry.config(Metrics).dist_table_id
+    Process.sleep(200)
+    assert :ets.info(table, :size) == 0
+    assert {200, text} = get(admin, "/metrics")
+    assert text =~ ~r/ocpp_proxy_answer_seconds_count{.*Heartbeat.*} 100/
   end
 
   test "knows no other page", %{admin: admin} do

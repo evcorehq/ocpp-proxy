@@ -6,6 +6,8 @@ defmodule OcppProxy.Metrics do
   Prometheus down, and the message log answers questions about one station.
   """
 
+  use Supervisor
+
   import Telemetry.Metrics
 
   alias OCPPJ.{Actions, Envelope}
@@ -14,8 +16,32 @@ defmodule OcppProxy.Metrics do
 
   @prefix :ocpp_proxy
 
-  @spec child_spec(term()) :: Supervisor.child_spec()
-  def child_spec(_opts), do: Core.child_spec(metrics: metrics(), name: __MODULE__)
+  # The library keeps every measurement until somebody asks for the metrics.
+  @collect_time :timer.minutes(1)
+
+  @doc "Starts the metrics. `:collect_time` is the time between two collections."
+  @spec start_link(keyword()) :: Supervisor.on_start()
+  def start_link(opts), do: Supervisor.start_link(__MODULE__, opts, name: __MODULE__.Supervisor)
+
+  @impl Supervisor
+  def init(opts) do
+    collect_time = Keyword.get(opts, :collect_time, @collect_time)
+
+    children = [
+      {Core, metrics: metrics(), name: __MODULE__},
+      {Task, fn -> collect(collect_time) end}
+    ]
+
+    Supervisor.init(children, strategy: :one_for_all)
+  end
+
+  # Without this, the memory grows as long as no Prometheus asks.
+  @spec collect(pos_integer()) :: no_return()
+  defp collect(time) do
+    Process.sleep(time)
+    _text = scrape()
+    collect(time)
+  end
 
   @doc "The metrics as text, for Prometheus."
   @spec scrape() :: String.t()

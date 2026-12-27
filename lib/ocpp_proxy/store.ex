@@ -124,7 +124,8 @@ defmodule OcppProxy.Store do
           key: type(t.key, Ecto.UUID),
           start_ids: t.start_ids,
           station_id: t.station_id,
-          ids: t.system_ids
+          ids: t.system_ids,
+          payload: t.start_payload
         }
 
     kept =
@@ -179,6 +180,7 @@ defmodule OcppProxy.Store do
       start_ids: transaction.start_ids,
       station_id: transaction.station_id,
       system_ids: transaction.ids,
+      start_payload: transaction.payload,
       updated_at: DateTime.utc_now()
     }
 
