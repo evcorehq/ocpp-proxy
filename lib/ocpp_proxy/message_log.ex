@@ -7,7 +7,8 @@ defmodule OcppProxy.MessageLog do
   down the messages wait, up to a limit. Above the limit the log drops them and
   counts the loss.
 
-  Options: `:retention_days` and `:max_waiting`.
+  Options: `:retention_days`, `:max_waiting` and `:card_hours`, the time that the
+  store remembers a card.
   """
 
   use GenServer
@@ -15,7 +16,7 @@ defmodule OcppProxy.MessageLog do
   import Ecto.Query, only: [from: 2]
 
   alias OcppProxy.MessageLog.Entry
-  alias OcppProxy.{Migrations, Repo}
+  alias OcppProxy.{Migrations, Repo, Store}
 
   require Logger
 
@@ -78,6 +79,7 @@ defmodule OcppProxy.MessageLog do
     state = %{
       counters: counters,
       retention_days: Keyword.get(opts, :retention_days, 90),
+      card_hours: Keyword.get(opts, :card_hours, 24),
       ready?: false,
       # The newest entry comes first.
       batch: [],
@@ -123,6 +125,7 @@ defmodule OcppProxy.MessageLog do
   def handle_info(:cleanup, state) do
     Process.send_after(self(), :cleanup, @cleanup_time)
     _deleted = delete_older_than(state.retention_days)
+    :ok = Store.delete_expired(state.card_hours, state.retention_days)
     {:noreply, state}
   rescue
     error ->

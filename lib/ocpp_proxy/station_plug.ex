@@ -52,7 +52,9 @@ defmodule OcppProxy.StationPlug do
       subprotocols: subprotocols(conn),
       authorization: conn |> get_req_header("authorization") |> List.first(),
       station: self(),
-      main: Keyword.fetch!(opts, :main)
+      main: Keyword.fetch!(opts, :main),
+      systems: Keyword.get(opts, :systems, []),
+      takeover: Keyword.get(opts, :takeover)
     }
 
     case Session.start(facts) do

@@ -5,6 +5,8 @@ defmodule OcppProxy.Listener do
   Options:
 
   - `:main`: the URL and the CA file of the main CSMS;
+  - `:systems`: the other systems (`OcppProxy.System`);
+  - `:takeover`: the rules of a takeover, or `nil` for none;
   - `:address`: the IP address and the port;
   - `:tls`: `%{cert_file: path, key_file: path}`, or `nil` for plain `ws://`;
   - `:ping_interval`: the time between two WebSocket pings, in milliseconds.
@@ -20,7 +22,7 @@ defmodule OcppProxy.Listener do
   @spec child_spec(keyword()) :: Supervisor.child_spec()
   def child_spec(opts) do
     {ip, port} = Keyword.fetch!(opts, :address)
-    plug_opts = Keyword.take(opts, [:main, :ping_interval])
+    plug_opts = Keyword.take(opts, [:main, :systems, :takeover, :ping_interval])
 
     bandit_opts = [
       plug: {StationPlug, plug_opts},

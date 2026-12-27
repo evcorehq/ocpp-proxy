@@ -6,6 +6,8 @@ defmodule OcppProxy.Sessions do
 
   use Supervisor
 
+  alias OcppProxy.Session
+
   @registry OcppProxy.SessionRegistry
   @sessions OcppProxy.SessionSupervisor
 
@@ -39,6 +41,16 @@ defmodule OcppProxy.Sessions do
   @doc "The number of stations with a session."
   @spec count() :: non_neg_integer()
   def count, do: Registry.count(@registry)
+
+  @doc "The state of every station with a session, ordered by identity."
+  @spec statuses() :: [map()]
+  def statuses do
+    @registry
+    |> Registry.select([{{:_, :"$1", :_}, [], [:"$1"]}])
+    |> Enum.map(&Session.status/1)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.sort_by(& &1.identity)
+  end
 
   @impl Supervisor
   def init(nil) do

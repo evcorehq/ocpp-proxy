@@ -32,6 +32,13 @@ defmodule OcppProxy.AdminFunctionalTest do
     assert get(admin, "/ready") == {503, "the database does not answer\n"}
   end
 
+  test "lists the stations, and says that the database is missing", %{admin: admin} do
+    assert {200, body} = get(admin, "/stations")
+    assert %{"stations" => stations} = JSON.decode!(body)
+    assert is_list(stations)
+    assert {503, _body} = get(admin, "/not-reconciled")
+  end
+
   test "knows no other page", %{admin: admin} do
     assert {404, _body} = get(admin, "/ocpp/CP1")
   end

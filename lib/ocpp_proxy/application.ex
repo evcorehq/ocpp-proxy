@@ -29,12 +29,14 @@ defmodule OcppProxy.Application do
     [
       Metrics,
       {Repo, Settings.database_options(settings)},
-      {MessageLog, retention_days: settings.log_retention_days},
+      {MessageLog, retention_days: settings.log_retention_days, card_hours: settings.card_hours},
       Sessions,
       {Admin, address: settings.admin_address},
       {Listener,
        address: settings.listen_address,
        tls: tls(settings),
+       systems: settings.systems,
+       takeover: Settings.takeover_rules(settings),
        main: %{url: settings.main_url, ca_file: settings.main_ca_file}}
     ]
   end
