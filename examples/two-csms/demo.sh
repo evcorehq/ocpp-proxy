@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 
 readonly station=CP001
 readonly card=AABBCCDD
-readonly proxy=http://127.0.0.1:9090
+readonly proxy=http://127.0.0.1:19090
 readonly tui=github.com/evcorehq/reference-csms/cmd/reference-csms-tui@main
 
 usage() {
@@ -42,8 +42,8 @@ sql() {
 # The ports and the token of a CSMS.
 csms() {
   case "$1" in
-    main) port=8080 token=main-token-for-this-test-only-0001 ;;
-    support) port=8180 token=support-token-for-this-test-only-01 ;;
+    main) port=18080 token=main-token-for-this-test-only-0001 ;;
+    support) port=18180 token=support-token-for-this-test-only-01 ;;
     *) usage >&2 && exit 2 ;;
   esac
 }
@@ -90,7 +90,7 @@ stop_charge() {
     exit 1
   fi
   curl --silent --show-error --data "{\"transactionId\":${id}}" \
-    "http://127.0.0.1:8181/stations/${station}/commands/RemoteStopTransaction"
+    "http://127.0.0.1:18181/stations/${station}/commands/RemoteStopTransaction"
 }
 
 history() {

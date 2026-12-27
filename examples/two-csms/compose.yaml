@@ -7,10 +7,10 @@
 # for this test only.
 #
 # Ports, on this host only:
-#   9000        the proxy, for stations
-#   9090        the proxy, for the operator
-#   8080, 8081  main: the API of the engine, and of reference-csms
-#   8180, 8181  support: the same
+#   19000        the proxy, for stations
+#   19090        the proxy, for the operator
+#   18080, 18081  main: the API of the engine, and of reference-csms
+#   18180, 18181  support: the same
 
 name: two-csms
 
@@ -52,7 +52,7 @@ services:
       OCPP_API_LISTEN_ADDRESS: ":8080"
       OCPP_API_TOKEN: "main-token-for-this-test-only-0001"
       OCPP_DECIDER_ADDRESS: "main-csms:8082"
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:18080:8080"]
 
   main-gateway:
     <<: *gateway
@@ -73,7 +73,7 @@ services:
     depends_on:
       main-core:
         condition: service_healthy
-    ports: ["127.0.0.1:8081:8081"]
+    ports: ["127.0.0.1:18081:8081"]
 
   support-core:
     <<: *core
@@ -82,7 +82,7 @@ services:
       OCPP_API_LISTEN_ADDRESS: ":8080"
       OCPP_API_TOKEN: "support-token-for-this-test-only-01"
       OCPP_DECIDER_ADDRESS: "support-csms:8082"
-    ports: ["127.0.0.1:8180:8080"]
+    ports: ["127.0.0.1:18180:8080"]
 
   support-gateway:
     <<: *gateway
@@ -103,7 +103,7 @@ services:
     depends_on:
       support-core:
         condition: service_healthy
-    ports: ["127.0.0.1:8181:8081"]
+    ports: ["127.0.0.1:18181:8081"]
 
   proxy:
     image: ocpp-proxy:two-csms
@@ -126,8 +126,8 @@ services:
       support-gateway:
         condition: service_started
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9090:9090"
+      - "127.0.0.1:19000:9000"
+      - "127.0.0.1:19090:9090"
 
   # EVerest, the software of real charging stations, with a simulated car.
   station:
