@@ -1,7 +1,7 @@
 # One charging station with two CSMSs, through ocpp-proxy.
 #
-#   station --> proxy --+--> main:    gateway, core and reference-csms
-#                       \--> support: gateway, core and reference-csms
+#   station --> proxy --+--> main:    gateway, core and tcsms
+#                       \--> support: gateway, core and tcsms
 #
 # The two CSMSs know nothing about each other. Passwords and tokens here are
 # for this test only.
@@ -9,24 +9,26 @@
 # Ports, on this host only:
 #   19000        the proxy, for stations
 #   19090        the proxy, for the operator
-#   18080, 18081  main: the API of the engine, and of reference-csms
+#   18080, 18081  main: the API of the engine, and of tcsms
 #   18180, 18181  support: the same
 
 name: two-csms
 
 x-core: &core
-  image: ghcr.io/evcorehq/ocpp:0.2.0
+  image: ghcr.io/evcorehq/ocpp:0.4.0
   depends_on:
     database:
       condition: service_healthy
+    queue:
+      condition: service_healthy
 
 x-gateway: &gateway
-  image: ghcr.io/evcorehq/ocpp-gateway:0.2.0
+  image: ghcr.io/evcorehq/ocpp-gateway:0.4.0
 
-x-reference-csms: &reference-csms
-  image: reference-csms:two-csms
+x-tcsms: &tcsms
+  image: tcsms:two-csms
   build:
-    context: "https://github.com/evcorehq/reference-csms.git#03f3780d6effe8a03b5cbf66bca796b9cc09cd16"
+    context: "https://github.com/evcorehq/tcsms.git#49cca40192fa8bd9e66b5759e61f2936cf4fae80"
   # It ends when its engine is not there yet.
   restart: unless-stopped
 
@@ -45,10 +47,22 @@ services:
       timeout: 5s
       retries: 30
 
+  # The queue between each gateway and its core. Each engine has a database of
+  # its own on this server.
+  queue:
+    image: valkey/valkey:9
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
   main-core:
     <<: *core
     environment:
       OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/main?sslmode=disable"
+      OCPP_QUEUE_URL: "redis://queue:6379/0"
       OCPP_API_LISTEN_ADDRESS: ":8080"
       OCPP_API_TOKEN: "main-token-for-this-test-only-0001"
       OCPP_DECIDER_ADDRESS: "main-csms:8082"
@@ -57,7 +71,7 @@ services:
   main-gateway:
     <<: *gateway
     environment:
-      OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/main?sslmode=disable"
+      OCPP_QUEUE_URL: "redis://queue:6379/0"
       OCPP_GATEWAY_ID: "main-gateway"
       OCPP_STATION_LISTEN_ADDRESS: ":9000"
     depends_on:
@@ -65,7 +79,7 @@ services:
         condition: service_healthy
 
   main-csms:
-    <<: *reference-csms
+    <<: *tcsms
     environment:
       OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/main?sslmode=disable"
       OCPP_ENGINE_API_ADDRESS: "main-core:8080"
@@ -79,6 +93,7 @@ services:
     <<: *core
     environment:
       OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/support?sslmode=disable"
+      OCPP_QUEUE_URL: "redis://queue:6379/1"
       OCPP_API_LISTEN_ADDRESS: ":8080"
       OCPP_API_TOKEN: "support-token-for-this-test-only-01"
       OCPP_DECIDER_ADDRESS: "support-csms:8082"
@@ -87,7 +102,7 @@ services:
   support-gateway:
     <<: *gateway
     environment:
-      OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/support?sslmode=disable"
+      OCPP_QUEUE_URL: "redis://queue:6379/1"
       OCPP_GATEWAY_ID: "support-gateway"
       OCPP_STATION_LISTEN_ADDRESS: ":9000"
     depends_on:
@@ -95,7 +110,7 @@ services:
         condition: service_healthy
 
   support-csms:
-    <<: *reference-csms
+    <<: *tcsms
     environment:
       OCPP_DATABASE_URL: "postgres://postgres:test@database:5432/support?sslmode=disable"
       OCPP_ENGINE_API_ADDRESS: "support-core:8080"

@@ -8,6 +8,11 @@ with the section names of Conventional Changelog. The project follows
 
 ## [Unreleased]
 
+### Build System
+
+- The example `two-csms` runs ocpp v0.4.0, with a Valkey server as its queue,
+  and `tcsms`, which replaces `reference-csms`.
+
 ## [v0.1.1] - 2026-12-28
 
 ### Build System
