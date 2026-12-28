@@ -8,6 +8,8 @@ with the section names of Conventional Changelog. The project follows
 
 ## [Unreleased]
 
+## [v0.1.1] - 2026-12-28
+
 ### Build System
 
 - Dependabot looks for new versions on the first day of every other month, at

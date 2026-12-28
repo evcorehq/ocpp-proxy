@@ -188,7 +188,7 @@ docker run --publish 9000:9000 --publish 127.0.0.1:9090:9090 \
   --env OCPP_PROXY_MAIN_URL=wss://csms.example.com/ocpp \
   --env OCPP_PROXY_DATABASE_URL=postgres://proxy:secret@db.example.com/proxy \
   --env OCPP_PROXY_ADMIN_ADDRESS=:9090 \
-  ghcr.io/evcorehq/ocpp-proxy:0.1.0
+  ghcr.io/evcorehq/ocpp-proxy:0.1.1
 ```
 
 The program runs as the user 65532, writes no files and needs no volume. Mount
