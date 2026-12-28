@@ -12,7 +12,7 @@ says what it does and why.
 
 It is not a CSMS. Tariffs, drivers and billing belong to the CSMS. The
 WebSocket gateway of the evcore engine is another program:
-[ocpp-gateway](https://github.com/evcorehq/ocpp-gateway).
+[ocppgateway](https://github.com/evcorehq/ocppgateway).
 
 ## Terminology
 
