@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 readonly station=CP001
 readonly card=AABBCCDD
 readonly proxy=http://127.0.0.1:19090
-readonly tui=github.com/evcorehq/reference-csms/cmd/reference-csms-tui@main
+readonly tui=github.com/evcorehq/tcsms/cmd/tcsms-tui@main
 
 usage() {
   cat <<TEXT
@@ -50,7 +50,7 @@ csms() {
 
 request() { curl --silent --show-error --fail-with-body --retry 20 --retry-delay 1 --retry-all-errors "$@"; }
 
-# The engine refuses a station that it does not know, and reference-csms a card.
+# The engine refuses a station that it does not know, and tcsms a card.
 register() {
   csms "$1"
   request --output /dev/null --header "Authorization: Bearer ${token}" \
@@ -60,7 +60,7 @@ register() {
 }
 
 up() {
-  compose up --build --detach --wait database main-core support-core
+  compose up --build --detach --wait database queue main-core support-core
   compose up --build --detach main-csms support-csms main-gateway support-gateway proxy
   register main
   register support

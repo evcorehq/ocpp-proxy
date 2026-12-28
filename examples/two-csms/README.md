@@ -3,8 +3,8 @@
 This example runs `ocpp-proxy` between one charging station and two CSMSs:
 
 ```text
-station ── proxy ─┬─ main:    engine and reference-csms
-                  └─ support: engine and reference-csms
+station ── proxy ─┬─ main:    engine and tcsms
+                  └─ support: engine and tcsms
 ```
 
 The station is [virtual-evse](https://github.com/evcorehq/virtual-evse): EVerest,
