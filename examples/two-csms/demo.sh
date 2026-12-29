@@ -8,7 +8,8 @@ cd "$(dirname "$0")"
 readonly station=CP001
 readonly card=AABBCCDD
 readonly proxy=http://127.0.0.1:19090
-readonly tui=github.com/evcorehq/tcsms/cmd/tcsms-tui@main
+# The commit of tcsms in compose.yaml: the terminal UI must fit its APIs.
+readonly tui=github.com/evcorehq/tcsms/cmd/tcsms-tui@49cca40192fa8bd9e66b5759e61f2936cf4fae80
 
 usage() {
   cat <<TEXT

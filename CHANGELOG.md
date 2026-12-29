@@ -8,6 +8,11 @@ with the section names of Conventional Changelog. The project follows
 
 ## [Unreleased]
 
+### Bug Fixes
+
+- The terminal UI of the example `two-csms` is the one of the tcsms that the
+  example runs. The newest one needs a newer engine.
+
 ### Build System
 
 - The example `two-csms` runs ocpp v0.4.0, with a Valkey server as its queue,
