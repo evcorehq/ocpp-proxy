@@ -18,7 +18,8 @@ with the section names of Conventional Changelog. The project follows
 - The example `two-csms` runs ocpp v0.4.0, with a Valkey server as its queue,
   and `tcsms`, which replaces `reference-csms`.
 - `scripts/release.sh` also stops for an untracked file, and removes the local
-  tag when no push address of origin has it, so the release can run again.
+  tag when every push address of origin refuses it, so the release can run
+  again.
 
 ## [v0.1.1] - 2026-12-28
 
