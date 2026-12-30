@@ -31,7 +31,9 @@ if [[ ! "${tag}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 2
 fi
 
-if ! git diff --quiet || ! git diff --cached --quiet; then
+# An untracked file counts too: the tag would not have it.
+changes="$(git status --porcelain --untracked-files=all)"
+if [[ -n "${changes}" ]]; then
   echo "working tree is not clean; commit or stash changes first" >&2
   exit 1
 fi
@@ -64,7 +66,8 @@ if git show-ref --verify --quiet "refs/tags/${tag}"; then
   exit 1
 fi
 
-if [[ -n "$(git ls-remote origin "refs/tags/${tag}")" ]]; then
+refs="$(git ls-remote origin "refs/tags/${tag}")"
+if [[ "${refs}"$'\n' == *$'\t'"refs/tags/${tag}"$'\n'* ]]; then
   echo "tag '${tag}' already exists on origin" >&2
   exit 1
 fi
@@ -97,6 +100,30 @@ echo "creating signed tag '${tag}'..." >&2
 git tag -s "${tag}" -m "${tag_message}"
 
 echo "pushing tag '${tag}'..." >&2
-git push origin "${tag}"
+if ! report="$(git push --porcelain origin "refs/tags/${tag}")"; then
+  echo "${report}" >&2
+  # The report has one line for each push address that answered. Remove the
+  # local tag only when a hook or a rule declined it at every address: it would
+  # stop the next run. After any other answer, or none, origin may have the tag.
+  ref=$'\t'"refs/tags/${tag}:refs/tags/${tag}"$'\t'
+  addresses="$(git remote get-url --push --all origin | wc -l)"
+  declined="$(awk -F '\t' -v ref="refs/tags/${tag}:refs/tags/${tag}" '
+    $1 == "!" && $2 == ref && $3 ~ /^\[remote rejected\] \(.*declined/ { count++ }
+    END { print count + 0 }
+  ' <<<"${report}")"
+  if ((declined == addresses)); then
+    git tag -d "${tag}" >/dev/null
+    echo "origin does not have the tag '${tag}'; removed the local tag" >&2
+    echo "fix the push, then run this script again" >&2
+  elif [[ "${report}" == *"*${ref}"* || "${report}" == *"=${ref}"* ]]; then
+    echo "the push failed, but origin has the tag '${tag}'; kept the local tag" >&2
+    echo "check the Release workflow: the tag starts it" >&2
+  else
+    echo "cannot check whether origin has the tag '${tag}'" >&2
+    echo "if it does not, run: git tag -d ${tag}" >&2
+  fi
+  exit 1
+fi
+echo "${report}" >&2
 
 echo "done: the Release workflow publishes ${tag}" >&2
