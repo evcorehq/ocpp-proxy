@@ -11,7 +11,7 @@ A test's level is set by what it depends on, never by its runner or its size.
 | --- | --- | --- | --- |
 | Unit | `test/unit` | Nothing: no I/O, no clock, no environment, no disk | Settings, the OCPP-J envelope |
 | Functional | `test/functional` | Hand-written fakes, local sockets, temporary files | The relay between a fake station and a fake CSMS |
-| Integration | `test/integration` | Real PostgreSQL 19 in Docker | The message log |
+| Integration | `test/integration` | Real PostgreSQL 16 in Docker | The message log |
 | End to end | `examples/two-csms/check.sh` | The whole running system | A charge while the main CSMS is away |
 
 - Anything replaced by a fake is functional, never unit.

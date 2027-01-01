@@ -20,6 +20,8 @@ with the section names of Conventional Changelog. The project follows
 - `scripts/release.sh` also stops for an untracked file, and removes the local
   tag when a hook or a rule declines it at every push address of origin, so the
   release can run again.
+- The integration tests and the example `two-csms` run on PostgreSQL 16, the
+  oldest version that EVCore supports.
 
 ## [v0.1.1] - 2026-12-28
 
