@@ -120,7 +120,7 @@ wrong value it prints every problem and exits with code 2.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `OCPP_PROXY_MAIN_URL` | Required | The OCPP-J endpoint of the main CSMS, `ws://` or `wss://`. The proxy adds the identity of the station to its path |
-| `OCPP_PROXY_DATABASE_URL` | Required | The PostgreSQL database, `postgres://USER:PASSWORD@HOST:PORT/DATABASE`. Add `?sslmode=verify-full` for TLS |
+| `OCPP_PROXY_DATABASE_URL` | Required | The database, on PostgreSQL 16 or later: `postgres://USER:PASSWORD@HOST:PORT/DATABASE`. Add `?sslmode=verify-full` for TLS |
 | `OCPP_PROXY_LISTEN_ADDRESS` | `:9000` | Where the stations connect, `IP:PORT` or `:PORT` |
 | `OCPP_PROXY_ADMIN_ADDRESS` | `127.0.0.1:9090` | Where health, metrics and the state are served. It has no login, so keep it private |
 | `OCPP_PROXY_TLS_CERT_FILE`, `OCPP_PROXY_TLS_KEY_FILE` | None | The certificate and key for the stations (PEM). Set both, or neither |

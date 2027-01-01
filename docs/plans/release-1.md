@@ -9,7 +9,7 @@ only then does the Plug accept the station. The session relays text frames
 unchanged and hands a copy to the message log.
 
 **Stack:** Elixir 1.20.5, OTP 29.2.1, Bandit 1.16, WebSockAdapter 0.7,
-Mint.WebSocket 1.0, Ecto SQL 3.15, PostgreSQL 19.
+Mint.WebSocket 1.0, Ecto SQL 3.15, PostgreSQL 16 or later.
 
 **Design:** [design.md](../design.md).
 
@@ -175,7 +175,7 @@ Table `ocpp_proxy_messages`: `id`, `session_id`, `sequence`, `station_identity`,
 `direction`, `subprotocol`, `type`, `message_id`, `action`, `frame`, `parsed`,
 `recorded_at`. Unique on `session_id` and `sequence`.
 
-- [ ] Write integration tests on PostgreSQL 19: every frame of a session is
+- [ ] Write integration tests on PostgreSQL 16: every frame of a session is
   stored once and in order; a message that is not valid OCPP-J is stored with
   `parsed = false` and is still forwarded.
 - [ ] Write tests for `Redact`: the value of `AuthorizationKey` in

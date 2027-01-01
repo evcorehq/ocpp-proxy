@@ -34,7 +34,7 @@ x-tcsms: &tcsms
 
 services:
   database:
-    image: postgres:19
+    image: postgres:16
     environment:
       POSTGRES_PASSWORD: test
     configs:

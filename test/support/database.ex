@@ -1,9 +1,9 @@
 defmodule OcppProxy.Test.Database do
-  @moduledoc "PostgreSQL 19 in Docker, with a new database for each test."
+  @moduledoc "PostgreSQL 16 in Docker, with a new database for each test."
 
   alias Testcontainers.PostgresContainer
 
-  @image "postgres:19"
+  @image "postgres:16"
 
   @doc "Starts the server once for a test module. Call it from `setup_all`."
   def start_server do

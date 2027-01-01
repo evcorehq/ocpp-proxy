@@ -61,7 +61,7 @@ jobs:
       - name: Check the types
         run: mix dialyzer --format github
 
-      # Integration tests start PostgreSQL 19 in Docker, which the runner has.
+      # Integration tests start PostgreSQL 16 in Docker, which the runner has.
       - name: Test every level, with the coverage floor
         run: mix test --cover --warnings-as-errors
 
